@@ -250,3 +250,28 @@ describe("the cost estimate is honest and small", () => {
     expect(estimateCents(PROVIDERS.openai, tiny)).toBeGreaterThan(0);
   });
 });
+
+describe("numbers are read strictly, never reshaped", () => {
+  const entryOf = (value: unknown) =>
+    parseExtraction(
+      JSON.stringify({ trade: { entry: { status: "visible", value, confidence: 0.9, sawText: String(value) } } }),
+    ).trade.entry;
+
+  it("does not turn scientific notation into a different number", () => {
+    // "1e3" once became 13 by dropping the e
+    expect(entryOf("1e3").value).toBeUndefined();
+  });
+  it("reads accounting brackets as a negative, not a positive", () => {
+    expect(entryOf("($125.00)").value).toBe(-125);
+  });
+  it("still reads ordinary prices with currency marks and separators", () => {
+    expect(entryOf("$1,234.50").value).toBe(1234.5);
+    expect(entryOf("48.60").value).toBe(48.6);
+    expect(entryOf("-2.5").value).toBe(-2.5);
+    expect(entryOf(" 48.60 USD").value).toBe(48.6);
+  });
+  it("refuses strings that hold more than one number", () => {
+    expect(entryOf("48.60 - 49.10").value).toBeUndefined();
+    expect(entryOf("1.2.3").value).toBeUndefined();
+  });
+});

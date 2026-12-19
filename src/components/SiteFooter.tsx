@@ -38,8 +38,8 @@ export default function SiteFooter() {
             <h2 className="font-display text-sm font-semibold">Your data</h2>
             <p className="mt-2 text-muted">
               Your trades and screenshots are saved in this browser. There is no
-              account and no server, so nothing is uploaded, except a screenshot you
-              choose to have read by an AI provider on your own key.
+              account, and nothing is uploaded except a screenshot you ask the AI
+              reader to read, which is sent to be read and not kept by Trade School.
             </p>
             <p className="mt-2 text-muted">
               Clearing your browser data deletes them, and they do not follow you

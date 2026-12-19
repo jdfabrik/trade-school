@@ -160,9 +160,8 @@ export default function ScreenshotInput({
       )}
 
       <p id={noteId} className="mt-2 text-sm text-muted">
-        The image is saved in this browser, and this site has no server to upload it
-        to. It goes nowhere unless you ask the AI reader to read it. Clearing your
-        browser data deletes it.
+        The image is saved in this browser. It is sent nowhere unless you ask the AI
+        reader to read it. Clearing your browser data deletes it.
       </p>
     </div>
   );

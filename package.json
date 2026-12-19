@@ -10,7 +10,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "preview": "npx --yes serve out -l 3210",
-    "check": "npm run typecheck && npm run lint && npm run test && npm run build"
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "build:site": "NEXT_PUBLIC_BASE_PATH=/trade-school NEXT_PUBLIC_READER_URL=\"$(cat reader/.deployed-url 2>/dev/null)\" next build",
+    "reader:dev": "cd reader && wrangler dev",
+    "reader:deploy": "cd reader && wrangler deploy"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
@@ -30,6 +33,7 @@
     "happy-dom": "^20.14.5",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "vitest": "^5.0.1"
+    "vitest": "^5.0.1",
+    "wrangler": "^4.176.0"
   }
 }

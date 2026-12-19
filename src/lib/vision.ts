@@ -28,8 +28,20 @@ import {
   type FieldStatus,
   type Observation,
 } from "./extraction";
+import { READER_INSTRUCTIONS, READER_MODEL } from "./readerPrompt";
 
 export type ProviderId = "openai" | "anthropic";
+/** Who reads the screenshot: a provider on the trader's own key, or the site's reader. */
+export type ReaderId = ProviderId | "site";
+
+/**
+ * The site's own reader (reader/ in this repo), if this build was given one.
+ * Read at call time, not import time, so a build without it simply never offers it.
+ */
+export function hostedReaderUrl(): string {
+  return (process.env.NEXT_PUBLIC_READER_URL ?? "").trim().replace(/\/+$/, "");
+}
+export const hostedReaderAvailable = (): boolean => hostedReaderUrl() !== "";
 
 export interface ProviderInfo {
   id: ProviderId;
@@ -47,15 +59,16 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   openai: {
     id: "openai",
     label: "OpenAI",
-    model: "gpt-5-mini",
+    // gpt-5-mini was shut down on 11 Dec 2026; this is OpenAI's named replacement.
+    model: "gpt-6.1-terra",
     keyUrl: "https://platform.openai.com/api-keys",
-    price: { input: 0.25, output: 2 },
+    price: { input: 1, output: 5 },
     keyLooksLike: /^sk-[A-Za-z0-9_-]{20,}$/,
   },
   anthropic: {
     id: "anthropic",
     label: "Anthropic",
-    model: "claude-haiku-5-5",
+    model: READER_MODEL,
     keyUrl: "https://console.anthropic.com/settings/keys",
     // Up to 100K-token prompts, which a downscaled chart always is.
     price: { input: 0.1, output: 0.5 },
@@ -155,48 +168,48 @@ export function estimateCents(provider: ProviderInfo, image: PreparedImage): num
 
 /* ------------------------------ the prompt -------------------------------- */
 
-const INSTRUCTIONS = `You are reading a screenshot of a stock, futures or forex trade taken from a broker or charting platform.
-
-Report ONLY what the image actually shows. This is the whole job. A trader will
-be graded on these numbers, so a confident guess is far worse than an honest
-"missing".
-
-For each field return an object:
-  status: "visible"    the value is printed on the image and you read it
-          "inferred"   you worked it out from something else on the image
-          "missing"    it is not on the image
-          "unreadable" something is there but you cannot read it reliably
-  value: the value, only when status is visible or inferred
-  confidence: 0 to 1
-  sawText: the exact text you read it from, verbatim, when there is one
-  region: {x,y,w,h} as fractions of the image, when you can localise it
-  note: why, when status is inferred, missing or unreadable
-
-Rules you must not break:
-- Never invent a number. If the axis is cropped or the text is too small, say unreadable.
-- A price you can see but whose ROLE you are unsure of is not a visible entry price.
-  Put it in issues and mark the field inferred or unreadable.
-- Do not infer direction from the colour of a candle or from profit being positive.
-  Only report direction as visible if the image says BUY/SELL/LONG/SHORT or shows
-  an order marker that states it.
-- Never work direction out from where the stop or target sits relative to the entry.
-  That is the same comparison the trade is later graded on, so using it would hide
-  the mistake. If no BUY/SELL/LONG/SHORT is printed, direction is missing.
-- Do not convert currencies or units. Report what is printed.
-- If the image shows more than one trade, say so in issues and extract nothing.
-- If it is not a trade screenshot at all, say so in issues and mark every field missing.
-
-Return ONLY JSON matching exactly:
-{"platform":string|null,
- "issues":string[],
- "trade":{"symbol":F,"direction":F,"entry":F,"stop":F,"target":F,"exit":F,"size":F,"pnl":F}}
-where F is the field object described above. direction's value must be "long" or "short".`;
+// The same words the hosted reader sends, so both paths read a chart the same way.
+const INSTRUCTIONS = READER_INSTRUCTIONS;
 
 /* ------------------------------ the calls --------------------------------- */
 
-async function callOpenAI(key: string, model: string, image: PreparedImage) {
+/** The site's reader: no key in the page; the image goes to the reader, which asks Claude. */
+async function callSite(image: PreparedImage, signal?: AbortSignal) {
+  let res: Response;
+  try {
+    res = await fetch(`${hostedReaderUrl()}/read`, {
+      method: "POST",
+      signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mediaType: image.mediaType, data: image.base64 }),
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Error("Could not reach the reader. Check your connection and try again.");
+  }
+  let json: { text?: unknown; usage?: { inputTokens?: number; outputTokens?: number }; error?: unknown } = {};
+  try {
+    json = await res.json();
+  } catch {
+    // fall through to the status-based message
+  }
+  if (!res.ok) {
+    throw new Error(
+      typeof json.error === "string" && json.error
+        ? json.error
+        : `The reader could not answer (${res.status}). Try again in a moment.`,
+    );
+  }
+  return {
+    text: typeof json.text === "string" ? json.text : "",
+    usage: { inputTokens: json.usage?.inputTokens ?? 0, outputTokens: json.usage?.outputTokens ?? 0 },
+  };
+}
+
+async function callOpenAI(key: string, model: string, image: PreparedImage, signal?: AbortSignal) {
   const res = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
     body: JSON.stringify({
       model,
@@ -210,13 +223,21 @@ async function callOpenAI(key: string, model: string, image: PreparedImage) {
         },
       ],
       response_format: { type: "json_object" },
-      max_completion_tokens: 1500,
+      // Reasoning shares this limit with the answer; 1,500 could be spent before any JSON.
+      max_completion_tokens: 8000,
     }),
   });
   if (!res.ok) throw new Error(await describeHttpError(res, "OpenAI"));
   const json = await res.json();
+  const choice = json.choices?.[0];
+  if (choice?.message?.refusal) {
+    throw new Error("OpenAI's model declined to read this image. Nothing was extracted — fill the trade in by hand.");
+  }
+  if (choice?.finish_reason === "length") {
+    throw new Error("The reply was cut off before it finished, so none of it was used. Try again.");
+  }
   return {
-    text: json.choices?.[0]?.message?.content ?? "",
+    text: choice?.message?.content ?? "",
     usage: {
       inputTokens: json.usage?.prompt_tokens ?? 0,
       outputTokens: json.usage?.completion_tokens ?? 0,
@@ -231,7 +252,7 @@ async function callOpenAI(key: string, model: string, image: PreparedImage) {
  * for both. A refusal comes back as a normal 200, so it is checked before the
  * content is read. The SDK is loaded only when a trader actually asks for a read.
  */
-async function callAnthropic(key: string, model: string, image: PreparedImage) {
+async function callAnthropic(key: string, model: string, image: PreparedImage, signal?: AbortSignal) {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   // The key is the trader's own, typed into this tab; there is no server to hide it on.
   // baseURL is pinned so no build-time setting can send a trader's key anywhere else.
@@ -241,6 +262,7 @@ async function callAnthropic(key: string, model: string, image: PreparedImage) {
     baseURL: "https://api.anthropic.com",
     dangerouslyAllowBrowser: true,
     maxRetries: 1,
+    timeout: READ_TIMEOUT_MS,
   });
   let msg;
   try {
@@ -264,8 +286,9 @@ async function callAnthropic(key: string, model: string, image: PreparedImage) {
           ],
         },
       ],
-    });
+    }, { signal });
   } catch (error) {
+    if (error instanceof Anthropic.APIUserAbortError) throw error;
     throw new Error(describeAnthropicError(error, Anthropic));
   }
   if (msg.stop_reason === "refusal") {
@@ -374,16 +397,27 @@ function readObservation<T>(raw: unknown, coerce: (v: unknown) => T | null): Obs
   };
 }
 
+/**
+ * One number, written the way a trading screen writes it: an optional sign or
+ * accounting brackets, an optional currency mark, digits with optional thousands
+ * separators, an optional decimal part, an optional currency code. Anything else
+ * is refused rather than reshaped — stripping characters once turned "1e3" into
+ * 13 and "($125.00)" into +125, both still marked as read off the screen.
+ */
+const NUMBER_SHAPE =
+  /^(\()?\s*([+-])?\s*(?:[$€£¥])?\s*(\d{1,3}(?:,\d{3})+|\d+)?(\.\d+)?\s*(?:[A-Za-z]{3})?\s*(\))?$/;
 const asNumber = (v: unknown): number | null => {
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
   if (typeof v !== "string") return null;
-  // Strip currency marks and separators, but only after checking there is a
-  // digit to keep: stripping "not a number" leaves "", and Number("") is 0,
-  // which would quietly turn a model's prose into a price of zero.
-  const cleaned = v.replace(/[^0-9.+-]/g, "");
-  if (!/\d/.test(cleaned)) return null;
-  const n = Number(cleaned);
-  return Number.isFinite(n) ? n : null;
+  const m = NUMBER_SHAPE.exec(v.trim());
+  if (!m) return null;
+  const [, open, sign, whole, frac, close] = m;
+  if (!whole && !frac) return null;
+  if (Boolean(open) !== Boolean(close)) return null;
+  if (open && sign) return null;
+  const n = Number(`${(whole ?? "0").replace(/,/g, "")}${frac ?? ""}`);
+  if (!Number.isFinite(n)) return null;
+  return open || sign === "-" ? -n : n;
 };
 const asText = (v: unknown): string | null =>
   typeof v === "string" && v.trim() ? v.trim().slice(0, 24) : null;
@@ -466,26 +500,65 @@ export function parseExtraction(text: string): {
 /** Cache by image, so re-reading the same screenshot never bills twice. */
 const cache = new Map<string, Extraction>();
 
-export function cacheKey(provider: ProviderId, image: PreparedImage): string {
-  return `${provider}:${image.width}x${image.height}:${image.bytes}:${image.base64.slice(0, 64)}`;
+/**
+ * A digest of the whole image. A key built from its size and first few bytes
+ * once let two different screenshots share one reading.
+ */
+export async function cacheKey(provider: ReaderId, image: PreparedImage): Promise<string> {
+  const bytes = new TextEncoder().encode(image.base64);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const hex = Array.from(digest, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${provider}:${hex}`;
 }
 
+/** The site's reader, described like a provider for the estimate and the result. */
+export const SITE_READER: ProviderInfo = {
+  id: "anthropic",
+  label: "Trade School's reader",
+  model: READER_MODEL,
+  keyUrl: "",
+  price: { input: 0.1, output: 0.5 },
+  keyLooksLike: /^$/,
+};
+
+/** A read that has not answered in this long is stopped and reported. */
+export const READ_TIMEOUT_MS = 60_000;
+
 export async function readTradeFromImage(
-  provider: ProviderId,
+  provider: ReaderId,
   image: PreparedImage,
+  options: { signal?: AbortSignal; fresh?: boolean } = {},
 ): Promise<Extraction> {
-  if (!hasKey(provider)) {
+  if (provider === "site") {
+    if (!hostedReaderAvailable()) throw new Error("This copy of the site has no reader of its own. Use your own API key.");
+  } else if (!hasKey(provider)) {
     throw new Error("Add your API key first — it stays in this tab and is never stored.");
   }
-  const info = PROVIDERS[provider];
-  const key = cacheKey(provider, image);
-  const hit = cache.get(key);
+  const info = provider === "site" ? SITE_READER : PROVIDERS[provider];
+  const key = await cacheKey(provider, image);
+  // "Read it again" asks afresh: replaying a wrong reading would make retrying pointless.
+  const hit = options.fresh ? undefined : cache.get(key);
   if (hit) return hit;
 
-  const { text, usage } =
-    provider === "openai"
-      ? await callOpenAI(apiKey as string, info.model, image)
-      : await callAnthropic(apiKey as string, info.model, image);
+  const timeout = AbortSignal.timeout(READ_TIMEOUT_MS);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  let reply: { text: string; usage: { inputTokens: number; outputTokens: number } };
+  try {
+    signal.throwIfAborted();
+    reply =
+      provider === "site"
+        ? await callSite(image, signal)
+        : provider === "openai"
+          ? await callOpenAI(apiKey as string, info.model, image, signal)
+          : await callAnthropic(apiKey as string, info.model, image, signal);
+  } catch (error) {
+    if (options.signal?.aborted) throw new Error("Stopped. Nothing from this read was used.");
+    if (timeout.aborted) {
+      throw new Error(`${info.label} did not answer within ${READ_TIMEOUT_MS / 1000} seconds, so the read was stopped. Try again.`);
+    }
+    throw error;
+  }
+  const { text, usage } = reply;
 
   const parsed = parseExtraction(text);
   const dollars =
@@ -498,6 +571,9 @@ export async function readTradeFromImage(
     model: info.model,
     usage: { ...usage, estimatedCents: Math.round(dollars * 10_000) / 100 },
   };
-  cache.set(key, extraction);
+  // Only a reading that produced something is kept. Caching a failure would make
+  // "Read it again" replay it forever without asking.
+  const readSomething = Object.values(parsed.trade).some((o) => o.value !== undefined);
+  if (readSomething) cache.set(key, extraction);
   return extraction;
 }

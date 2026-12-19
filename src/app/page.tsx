@@ -271,14 +271,14 @@ export default function Home() {
 
         <div className="card mt-12 p-6">
           <h2 className="font-display text-xl font-semibold">
-            Everything stays in your browser
+            Your journal stays in your browser
           </h2>
           <p className="mt-2 max-w-2xl text-muted">
-            There is no account, no sign-up and no server. Your trades and your
-            screenshots are saved in this browser only. Nothing is uploaded unless you
-            ask the AI reader to read a screenshot, and then it goes straight to the
-            provider you chose, on your own key. That also means they do not follow you to another device,
-            and clearing your browser data deletes them.
+            There is no account and no sign-up. Your trades and your screenshots are
+            saved in this browser only. Nothing is uploaded unless you ask the AI reader
+            to read a screenshot: then that one picture is sent to be read, and Trade
+            School keeps no copy. It also means your journal does not follow you to
+            another device, and clearing your browser data deletes it.
           </p>
         </div>
       </Shell>

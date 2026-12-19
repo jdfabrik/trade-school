@@ -5,7 +5,7 @@ import TradeForm from "./TradeForm";
 export const metadata: Metadata = {
   title: "Log a trade",
   description:
-    "Record a real trade — entry, stop, target, size and the reason you took it — and get it graded on the process rather than the profit. Everything stays in your browser.",
+    "Record a real trade — entry, stop, target, size and the reason you took it — and get it graded on the process rather than the profit. Your journal stays in your browser.",
 };
 
 export default function JournalPage() {

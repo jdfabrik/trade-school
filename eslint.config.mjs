@@ -17,6 +17,8 @@ const eslintConfig = defineConfig([
     "test-fixtures/**",
     // Vendored, minified third-party recogniser. Not our code to lint.
     "public/ocr/**",
+    // Cloudflare's generated build output for the reader Worker.
+    "reader/.wrangler/**",
   ]),
 ]);
 

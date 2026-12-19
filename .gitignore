@@ -42,3 +42,9 @@ next-env.d.ts
 
 # ruflo scratch, not part of the site
 .claude-flow/
+
+# Cloudflare Worker local state and secrets
+.wrangler/
+reader/.wrangler/
+.dev.vars*
+reader/.dev.vars*

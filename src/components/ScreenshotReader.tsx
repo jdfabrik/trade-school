@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   PROVIDERS,
   prepareImage,
@@ -9,8 +9,11 @@ import {
   setKey,
   clearKey,
   hasKey,
+  hostedReaderAvailable,
+  SITE_READER,
   type PreparedImage,
   type ProviderId,
+  type ReaderId,
 } from "@/lib/vision";
 import {
   EXTRACTED_FIELDS,
@@ -49,25 +52,76 @@ export default function ScreenshotReader({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Extraction | null>(null);
   const [chosen, setChosen] = useState<Set<ExtractedField>>(new Set());
+  const reading = useRef<AbortController | null>(null);
+  // The picture currently chosen, for work that finishes after it may have changed.
+  const currentBlob = useRef(blob);
+  useEffect(() => {
+    currentBlob.current = blob;
+  }, [blob]);
+  // With a reader of the site's own, no key is needed; a trader's own key stays
+  // available as the alternative. Without one, a key is the only way.
+  const siteReader = hostedReaderAvailable();
+  const [ownKey, setOwnKey] = useState(!siteReader);
+  const reader: ReaderId = ownKey || !siteReader ? provider : "site";
 
-  const info = PROVIDERS[provider];
+  // A new picture starts from nothing. Keeping the old prepared image would send
+  // the previous screenshot; keeping the old result would offer its numbers for
+  // this one. (State is reset during render, as React recommends, so the stale
+  // result is never painted even once.)
+  const [forBlob, setForBlob] = useState(blob);
+  if (blob !== forBlob) {
+    setForBlob(blob);
+    setImage(null);
+    setResult(null);
+    setChosen(new Set());
+    setError(null);
+    setBusy(false);
+  }
+
+  // Any read in flight for the old picture or provider is stopped, and marked so
+  // its answer is thrown away rather than shown.
+  useEffect(() => () => reading.current?.abort("replaced"), [blob, reader]);
+
+  // Prepare the image as soon as the panel opens, so the cost is on screen
+  // before the trader decides to send anything.
+  useEffect(() => {
+    if (!open || !blob || image) return;
+    let cancelled = false;
+    prepareImage(blob).then(
+      (p) => !cancelled && currentBlob.current === blob && setImage(p),
+      (e) => !cancelled && setError(e instanceof Error ? e.message : "Could not prepare that image."),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [open, blob, image]);
+
+  const info = reader === "site" ? SITE_READER : PROVIDERS[provider];
   const cents = image ? estimateCents(info, image) : null;
 
   if (!blob) return null;
 
   async function ready() {
     if (image) return image;
-    const prepared = await prepareImage(blob!);
+    const forBlob = blob!;
+    const prepared = await prepareImage(forBlob);
+    // A preparation that finishes after the picture was replaced must not become
+    // "the image": the next read would send the old screenshot.
+    if (currentBlob.current !== forBlob) throw new Error("replaced");
     setImage(prepared);
     return prepared;
   }
 
-  async function run() {
+  async function run({ fresh = false }: { fresh?: boolean } = {}) {
+    const ctl = new AbortController();
+    reading.current = ctl;
+    const replaced = () => ctl.signal.reason === "replaced";
     setBusy(true);
     setError(null);
     try {
       const prepared = await ready();
-      const extraction = await readTradeFromImage(provider, prepared);
+      const extraction = await readTradeFromImage(reader, prepared, { signal: ctl.signal, fresh });
+      if (replaced()) return;
       setResult(extraction);
       // Pre-tick only what was actually read off the image. An inferred value
       // has to be chosen deliberately.
@@ -75,9 +129,16 @@ export default function ScreenshotReader({
         new Set(EXTRACTED_FIELDS.filter((f) => visibleUnknown(extraction.trade[f]) !== null)),
       );
     } catch (e) {
+      if (replaced()) return;
       setError(e instanceof Error ? e.message : "That did not work.");
     } finally {
-      setBusy(false);
+      // Whatever ended this read, it is over: unless a newer read has started,
+      // the button comes back. (Switching provider mid-read used to leave it
+      // stuck on "Reading…" for good.)
+      if (reading.current === ctl) {
+        reading.current = null;
+        setBusy(false);
+      }
     }
   }
 
@@ -142,6 +203,45 @@ export default function ScreenshotReader({
 
   /* ----------------------------- closed state ---------------------------- */
 
+  if (!open && reader === "site") {
+    return (
+      <div className="mt-3 rounded-xl border border-border bg-surface-2 p-4">
+        <h3 className="font-display text-sm font-semibold">
+          Have it read the trade for you
+        </h3>
+        <p className="mt-1 text-sm text-muted">
+          Claude, an AI model, reads the prices, ticker and direction off your chart, so
+          you tick them in rather than typing. Pressing the button{" "}
+          <strong className="text-fg">sends this screenshot to Anthropic</strong>{" "}
+          through Trade School&apos;s reader, which keeps no copy. Free, no account,
+          and only when you press it.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(true);
+              void run();
+            }}
+            className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-bg"
+          >
+            Read my screenshot
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOwnKey(true);
+              setOpen(true);
+            }}
+            className="text-xs text-muted underline underline-offset-4 hover:text-fg"
+          >
+            Use your own API key instead
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!open) {
     return (
       <div className="mt-3 rounded-xl border border-border bg-surface-2 p-4">
@@ -181,99 +281,138 @@ export default function ScreenshotReader({
         </button>
       </div>
 
-      <div className="mt-3 rounded-lg border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-warn">
-        Your screenshot is sent to {info.label} using your own API key, and their
-        charges and data-handling terms apply. Trade School has no server in the
-        middle — the request goes straight from this page to them. Everything
-        else on this site still stays on your device.
-      </div>
-
-      {/* provider */}
-      <div role="radiogroup" aria-label="Provider" className="mt-3 flex gap-2">
-        {Object.values(PROVIDERS).map((p) => (
+      {reader === "site" ? (
+        <div className="mt-3 rounded-lg border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-warn">
+          Your screenshot is sent to Anthropic through Trade School&apos;s reader, which
+          keeps no copy; Anthropic&apos;s data-handling terms apply. It is free for you,
+          up to a daily limit shared by everyone using the site.{" "}
           <button
-            key={p.id}
             type="button"
-            role="radio"
-            aria-checked={provider === p.id}
-            onClick={() => {
-              setProvider(p.id);
-              setKeySet(hasKey(p.id));
-              setResult(null);
-            }}
-            className={`flex-1 rounded-lg border px-3 py-2 text-sm transition-colors ${
-              provider === p.id
-                ? "border-accent bg-accent-soft text-accent"
-                : "border-border hover:border-accent"
-            }`}
-          >
-            {p.label}
-            <span className="mt-0.5 block font-mono text-[10px] text-muted">{p.model}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* key */}
-      <div className="mt-3">
-        <label className="block text-sm">
-          <span className="text-muted">Your {info.label} API key</span>
-          <input
-            type="password"
-            value={keyText}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={provider === "openai" ? "sk-…" : "sk-ant-…"}
-            onChange={(e) => {
-              setKeyText(e.target.value);
-              setKey(provider, e.target.value);
-              setKeySet(hasKey(provider));
-            }}
-            className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm"
-          />
-        </label>
-        <p className="mt-1 text-xs text-muted">
-          Kept in this tab only and never saved — close the tab and it is gone.
-          Browser storage can be read by anything that ends up on the page, and
-          this key can spend your money.{" "}
-          <a
-            href={info.keyUrl}
-            target="_blank"
-            rel="noopener noreferrer"
+            onClick={() => setOwnKey(true)}
             className="underline underline-offset-4"
           >
-            Get a key
-          </a>
-          .
-        </p>
-        {keyText && !info.keyLooksLike.test(keyText.trim()) && (
-          <p className="mt-1 text-xs text-warn">
-            That does not look like a {info.label} key — check you pasted all of it.
+            Use your own API key instead
+          </button>
+        </div>
+      ) : (
+        <>
+        <div className="mt-3 rounded-lg border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-warn">
+          Your screenshot is sent to {info.label} using your own API key, and their
+          charges and data-handling terms apply. Trade School has no server in the
+          middle — the request goes straight from this page to them. Everything
+          else on this site still stays on your device.
+        </div>
+
+        {/* provider */}
+        <div role="radiogroup" aria-label="Provider" className="mt-3 flex gap-2">
+          {Object.values(PROVIDERS).map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              role="radio"
+              aria-checked={provider === p.id}
+              onClick={() => {
+                setProvider(p.id);
+                setKeySet(hasKey(p.id));
+                setResult(null);
+              }}
+              className={`flex-1 rounded-lg border px-3 py-2 text-sm transition-colors ${
+                provider === p.id
+                  ? "border-accent bg-accent-soft text-accent"
+                  : "border-border hover:border-accent"
+              }`}
+            >
+              {p.label}
+              <span className="mt-0.5 block font-mono text-[10px] text-muted">{p.model}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* key */}
+        <div className="mt-3">
+          <label className="block text-sm">
+            <span className="text-muted">Your {info.label} API key</span>
+            <input
+              type="password"
+              value={keyText}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={provider === "openai" ? "sk-…" : "sk-ant-…"}
+              onChange={(e) => {
+                setKeyText(e.target.value);
+                setKey(provider, e.target.value);
+                setKeySet(hasKey(provider));
+              }}
+              className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm"
+            />
+          </label>
+          <p className="mt-1 text-xs text-muted">
+            Kept in this tab only and never saved — close the tab and it is gone.
+            Browser storage can be read by anything that ends up on the page, and
+            this key can spend your money.{" "}
+            <a
+              href={info.keyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4"
+            >
+              Get a key
+            </a>
+            .
           </p>
-        )}
-      </div>
+          {keyText && !info.keyLooksLike.test(keyText.trim()) && (
+            <p className="mt-1 text-xs text-warn">
+              That does not look like a {info.label} key — check you pasted all of it.
+            </p>
+          )}
+        </div>
+          {siteReader && (
+            <button
+              type="button"
+              onClick={() => setOwnKey(false)}
+              className="mt-2 text-xs text-muted underline underline-offset-4 hover:text-fg"
+            >
+              Use the free reader instead
+            </button>
+          )}
+        </>
+      )}
 
       {/* run */}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button
           type="button"
-          disabled={!keySet || busy}
-          onClick={run}
+          // With a key of their own, the cost must be on screen before they can send.
+          disabled={busy || (reader !== "site" && (!keySet || !image))}
+          onClick={() => run({ fresh: result !== null })}
           className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-bg disabled:cursor-not-allowed disabled:opacity-40"
         >
           {busy ? "Reading…" : result ? "Read it again" : "Read my screenshot"}
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            clearKey();
-            setKeyText("");
-            setKeySet(false);
-          }}
-          className="text-xs text-muted underline underline-offset-4 hover:text-fg"
-        >
-          Forget my key
-        </button>
-        {cents !== null && (
+        {busy && (
+          <button
+            type="button"
+            onClick={() => reading.current?.abort()}
+            className="rounded-lg border border-border px-3 py-2 text-sm hover:border-sell hover:text-sell"
+          >
+            Stop
+          </button>
+        )}
+        {reader !== "site" && (
+          <button
+            type="button"
+            onClick={() => {
+              clearKey();
+              setKeyText("");
+              setKeySet(false);
+            }}
+            className="text-xs text-muted underline underline-offset-4 hover:text-fg"
+          >
+            Forget my key
+          </button>
+        )}
+        {reader === "site" && <span className="text-xs text-muted">Free for you.</span>}
+        {reader !== "site" && cents !== null && (
           <span className="text-xs text-muted">
             About {cents < 1 ? "under a penny" : `${cents.toFixed(1)}¢`} per read.
             The image is shrunk to {image?.width}×{image?.height} first, which is

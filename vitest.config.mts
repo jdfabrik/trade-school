@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 export default defineConfig({
   test: {
-    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "reader/**/*.test.ts"],
     // Node for the pure logic; a DOM only where a component test asks for it,
     // via a `// @vitest-environment happy-dom` pragma at the top of the file.
     environment: "node",

@@ -154,3 +154,140 @@ describe("the key only ever goes to the provider", () => {
     expect(new URL(calls[0].url).host).toBe("api.anthropic.com");
   });
 });
+
+const OPENAI_KEY = "sk-test" + "y".repeat(40);
+const completion = (content: string | null, finish_reason = "stop", extra: Record<string, unknown> = {}) => ({
+  id: "c",
+  object: "chat.completion",
+  choices: [{ index: 0, finish_reason, message: { role: "assistant", content, refusal: null, ...extra } }],
+  usage: { prompt_tokens: 1500, completion_tokens: 300 },
+});
+
+describe("reading with OpenAI", () => {
+  beforeEach(() => setKey("openai", OPENAI_KEY));
+
+  it("does not ask for a model OpenAI has shut down", async () => {
+    vi.stubGlobal("fetch", reply(200, completion(READING)));
+    await readTradeFromImage("openai", image());
+    expect(calls[0].body.model).not.toBe("gpt-5-mini");
+    expect(calls[0].body.model).toBe("gpt-6.1-terra");
+    // reasoning shares this limit with the answer
+    expect(calls[0].body.max_completion_tokens as number).toBeGreaterThanOrEqual(4000);
+  });
+
+  it("says the reply was cut off, and lets the trader try again rather than replaying the failure", async () => {
+    const f = reply(200, completion("", "length"));
+    vi.stubGlobal("fetch", f);
+    const img = image();
+    await expect(readTradeFromImage("openai", img)).rejects.toThrow(/cut off/i);
+    await expect(readTradeFromImage("openai", img)).rejects.toThrow(/cut off/i);
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it("says plainly when the model declines", async () => {
+    vi.stubGlobal("fetch", reply(200, completion(null, "stop", { refusal: "I can't help with that." })));
+    await expect(readTradeFromImage("openai", image())).rejects.toThrow(/declined/i);
+  });
+});
+
+describe("a failed reading is never cached", () => {
+  it("an unreadable reply is billed once but asked again on the next click", async () => {
+    const f = reply(200, message([{ type: "text", text: "sorry, no JSON here" }]));
+    vi.stubGlobal("fetch", f);
+    const img = image();
+    const first = await readTradeFromImage("anthropic", img);
+    expect(first.issues.join(" ")).toMatch(/could not be read/i);
+    await readTradeFromImage("anthropic", img);
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a read can be stopped", () => {
+  it("rejects with a plain message when the trader stops it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_i: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_res, rej) => {
+            init?.signal?.addEventListener("abort", () => rej(new DOMException("Aborted", "AbortError")));
+          }),
+      ),
+    );
+    setKey("openai", OPENAI_KEY);
+    const ctl = new AbortController();
+    const p = readTradeFromImage("openai", image(), { signal: ctl.signal });
+    ctl.abort();
+    await expect(p).rejects.toThrow(/stopped/i);
+  });
+});
+
+describe("the site's own reader (no key needed)", () => {
+  beforeEach(() => {
+    clearKey();
+    vi.stubEnv("NEXT_PUBLIC_READER_URL", "https://reader.example/");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("sends only the image to the site's reader, with no key, and reads the reply", async () => {
+    vi.stubGlobal("fetch", reply(200, { text: READING, usage: { inputTokens: 1600, outputTokens: 300 }, model: "claude-haiku-5-5" }));
+    const out = await readTradeFromImage("site", image());
+    expect(calls[0].url).toBe("https://reader.example/read");
+    expect(Object.keys(calls[0].body).sort()).toEqual(["data", "mediaType"]);
+    expect(calls[0].headers["authorization"]).toBeUndefined();
+    expect(calls[0].headers["x-api-key"]).toBeUndefined();
+    expect(out.trade.entry).toMatchObject({ status: "visible", value: 48.6 });
+    expect(out.usage?.estimatedCents).toBeCloseTo(0.03, 2);
+  });
+
+  it("passes on the reader's own plain message when it says no", async () => {
+    vi.stubGlobal("fetch", reply(429, { error: "The free reader has used up today's reads. It resets at midnight UTC — or use your own API key." }));
+    await expect(readTradeFromImage("site", image())).rejects.toThrow(/today's reads/);
+  });
+
+  it("says so plainly when the reader cannot be reached", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    await expect(readTradeFromImage("site", image())).rejects.toThrow(/could not reach/i);
+  });
+
+  it("is not offered when the site was built without one", async () => {
+    const { hostedReaderAvailable } = await import("./vision");
+    vi.stubEnv("NEXT_PUBLIC_READER_URL", "");
+    expect(hostedReaderAvailable()).toBe(false);
+    vi.stubEnv("NEXT_PUBLIC_READER_URL", "https://reader.example");
+    expect(hostedReaderAvailable()).toBe(true);
+  });
+});
+
+describe("the reading cache", () => {
+  it("never mistakes two different pictures for one", async () => {
+    const f = reply(200, message([{ type: "text", text: READING }]));
+    vi.stubGlobal("fetch", f);
+    // same size, same byte count, same first 64 characters — different pictures
+    const head = "H".repeat(64);
+    const a = { ...image(), base64: head + "AAAA", bytes: 500, width: 900, height: 480 };
+    const b = { ...a, base64: head + "BBBB" };
+    await readTradeFromImage("anthropic", a);
+    await readTradeFromImage("anthropic", b);
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not keep a reading that found nothing usable", async () => {
+    const nonsense = JSON.stringify({ issues: [], trade: { entry: { status: "visible", value: "nonsense", confidence: 0.9 } } });
+    const f = reply(200, message([{ type: "text", text: nonsense }]));
+    vi.stubGlobal("fetch", f);
+    const img = image();
+    await readTradeFromImage("anthropic", img);
+    await readTradeFromImage("anthropic", img);
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks again when the trader asks for a fresh read", async () => {
+    const f = reply(200, message([{ type: "text", text: READING }]));
+    vi.stubGlobal("fetch", f);
+    const img = image();
+    await readTradeFromImage("anthropic", img);
+    await readTradeFromImage("anthropic", img); // cached
+    await readTradeFromImage("anthropic", img, { fresh: true });
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+});
