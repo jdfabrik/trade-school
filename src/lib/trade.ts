@@ -224,6 +224,23 @@ export function isClosed(trade: Trade): boolean {
 }
 
 /**
+ * Round a share count down to a whole number without losing one to floating
+ * point.
+ *
+ * Dividing by a price difference is never exact: 10.3 − 10.1 is
+ * 0.20000000000000107, so $125 over that stop comes out as 624.9999999999967
+ * and a plain floor gives 624. Anything within a billionth of the next whole
+ * number is treated as that number; a genuine fraction still rounds down.
+ */
+export function wholeShares(raw: number): number {
+  if (!Number.isFinite(raw)) return NaN;
+  const nearest = Math.round(raw);
+  return Math.abs(raw - nearest) < 1e-9 * Math.max(1, Math.abs(raw))
+    ? nearest
+    : Math.floor(raw);
+}
+
+/**
  * The size the risk rule allows, capped by what the account can actually buy.
  *
  * Without the cap a very tight stop makes the risk formula recommend a position
@@ -257,7 +274,7 @@ export function affordableSize(
 ) {
   const byRisk = positionSize(accountSize, riskPct, entry, stop);
   const byCash = entry > 0 ? accountSize / entry : NaN;
-  const size = Math.floor(Math.min(byRisk, byCash));
+  const size = wholeShares(Math.min(byRisk, byCash));
   const limitedByCash = Number.isFinite(byRisk) && Number.isFinite(byCash) && byCash < byRisk;
   return options?.explain
     ? { size, limitedByCash, byRisk, byCash }

@@ -282,3 +282,22 @@ describe("letter grades", () => {
     expect(letterFor(0)).toBe("F");
   });
 });
+
+describe("the size the grade quotes back is the one the rule allows", () => {
+  it("names the trader's own risk limit, not the default one", () => {
+    const g = gradeTrade(goodTrade({ size: 1_000 }), { maxRiskPct: 2, minRR: 2 });
+    const check = g.checks.find((c) => c.id === "size-matches-stop")!;
+    // 2% of $25,000 over a $1 stop is 500 shares
+    expect(check.detail).toContain("Risking 2%");
+    expect(check.detail).toContain("allows 500");
+  });
+
+  it("does not lose a share to floating point in the quoted size", () => {
+    // $250 over a 20-cent stop (10.3 − 10.1) is exactly 1,250 shares
+    const g = gradeTrade(
+      goodTrade({ entry: 10.3, stop: 10.1, target: 10.9, exit: 10.9, size: 5_000 }),
+    );
+    const check = g.checks.find((c) => c.id === "size-matches-stop")!;
+    expect(check.detail).toContain("allows 1,250");
+  });
+});

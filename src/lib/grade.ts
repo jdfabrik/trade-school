@@ -18,6 +18,7 @@ import {
   plannedRR,
   profitLoss,
   positionSize,
+  wholeShares,
   stopIsOnTheRightSide,
   targetIsOnTheRightSide,
   notional,
@@ -157,7 +158,7 @@ export function gradeTrade(
     score: Number.isFinite(sizeRatio) ? clamp01(1 - Math.max(0, sizeRatio - 1.25) / 2) : 0,
     passed: sizeOk,
     detail: Number.isFinite(intended)
-      ? `Took ${trade.size.toLocaleString("en-US")} units. Risking ${MAX_RISK_PCT}% with this stop allows ${Math.floor(intended).toLocaleString("en-US")}.`
+      ? `Took ${trade.size.toLocaleString("en-US")} units. Risking ${threshold(maxRiskPct)}% with this stop allows ${wholeShares(intended).toLocaleString("en-US")}.`
       : "Cannot check the size without a stop.",
     advice:
       "Work out size from the stop, not from a habit or a round number: (account × 1%) ÷ (entry − stop). A wider stop means a smaller position, not a bigger loss.",
