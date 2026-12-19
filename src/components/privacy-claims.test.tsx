@@ -66,3 +66,11 @@ describe("page descriptions", () => {
     expect(String(metadata.description)).not.toMatch(/everything stays in your browser/i);
   });
 });
+
+describe("the journal page's introduction", () => {
+  it("does not promise the prices are read automatically or tapped in", async () => {
+    const src = (await import("node:fs")).readFileSync("src/app/journal/page.tsx", "utf8");
+    expect(src).not.toMatch(/read automatically/i);
+    expect(src).not.toMatch(/tap them in/i);
+  });
+});

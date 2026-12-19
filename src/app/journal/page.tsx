@@ -14,7 +14,7 @@ export default function JournalPage() {
       <PageHeader
         eyebrow="Your journal"
         title="Log a trade"
-        lede="Drop in a screenshot of your chart. The prices on it are read automatically, so you tap them in rather than typing. You get a grade on the decisions you controlled — the money it made or lost is reported separately, because those are two different results."
+        lede="Drop in a screenshot of your chart and type the prices from it, or have the AI reader fill them in for you to check. You get a grade on the decisions you controlled — the money it made or lost is reported separately, because those are two different results."
       />
       <TradeForm />
     </Shell>
