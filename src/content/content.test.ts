@@ -193,3 +193,16 @@ describe("content integrity", () => {
     }
   });
 });
+
+describe("the sizing widget caption", () => {
+  it("does not promise the loss never moves, because the cash cap moves it", () => {
+    // At $25,000 and 1%, a $0.20 stop on a $100 stock is capped at 249 shares by
+    // cash, so the loss is $49.80, not $250. The caption must allow for that.
+    const caption = LESSONS.flatMap((l) => l.blocks)
+      .map((s) => s.widget)
+      .find((w) => w?.id === "sizing-playground")?.caption;
+    expect(caption).toBeTruthy();
+    expect(caption).not.toMatch(/does not move at all/);
+    expect(caption).toMatch(/cannot afford/);
+  });
+});

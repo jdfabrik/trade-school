@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Callout, GradePill, Stat } from "@/components/ui";
 import { DATA_NOTICE, REGIMES } from "@/data/index";
 import { letterFor, MAX_RISK_PCT, MIN_RR } from "@/lib/grade";
-import { plannedRR, positionSize, realisedR, riskPerUnit } from "@/lib/trade";
+import { affordableSize, plannedRR, realisedR, riskPerUnit } from "@/lib/trade";
 import type { Direction } from "@/lib/trade";
 
 /* ------------------------------- the rounds ------------------------------- */
@@ -152,12 +152,21 @@ export default function ChartDrill() {
     if (!Number.isFinite(perUnit)) return null;
 
     const rr = plannedRR({ entry, stop, target });
-    const size =
+    // Capped by what the account can pay for: a tight stop otherwise asks for
+    // far more stock than the cash buys.
+    const sized =
       account === null || account <= 0
         ? null
-        : Math.max(0, Math.floor(positionSize(account, MAX_RISK_PCT, entry, stop)));
+        : affordableSize(account, MAX_RISK_PCT, entry, stop, { explain: true });
+    const size = sized === null ? null : Math.max(0, sized.size);
 
-    return { perUnit, rr, size, dollarsAtRisk: size === null ? null : size * perUnit };
+    return {
+      perUnit,
+      rr,
+      size,
+      limitedByCash: sized?.limitedByCash ?? false,
+      dollarsAtRisk: size === null ? null : size * perUnit,
+    };
   }, [entry, stop, target, direction, account]);
 
   const checks = useMemo(() => {
@@ -610,6 +619,13 @@ export default function ChartDrill() {
               }
             />
           </div>
+        )}
+        {markup?.limitedByCash && account !== null && entry !== null && (
+          <p className="mt-3 text-sm text-warn">
+            The {MAX_RISK_PCT}% rule would allow more, but ${Math.round(account).toLocaleString("en-US")} only buys{" "}
+            {markup.size?.toLocaleString("en-US")} shares at ${money(entry)}. A stop this tight is too tight to size
+            properly — it is not a reason to buy more than you can pay for.
+          </p>
         )}
 
         <div className="mt-5 flex flex-wrap gap-3">

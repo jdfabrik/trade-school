@@ -136,6 +136,13 @@ const EXAMPLES = [
 
 const money = (n: number) => `$${n.toFixed(2)}`;
 
+/* Practice prices carry four decimals. A stop is hit only if price reached it, so
+   the lowest cent that is surely hit rounds the low UP, and the highest cent that
+   price surely never went below rounds it DOWN. */
+const cents = (n: number) => Number((n * 100).toFixed(6));
+const moneyUp = (n: number) => `$${(Math.ceil(cents(n)) / 100).toFixed(2)}`;
+const moneyDown = (n: number) => `$${(Math.floor(cents(n)) / 100).toFixed(2)}`;
+
 /** What this shape is actually telling you, in words rather than in jargon. */
 function reading(b: Bar): { name: string; text: string } {
   const s = shapeOf(b);
@@ -166,10 +173,12 @@ function reading(b: Bar): { name: string; text: string } {
     return {
       name: "A long wick underneath",
       text:
-        `Price was sold down to ${money(b.l)} and buyers took the whole move back, ` +
-        `closing at ${money(b.c)}. If you had been holding with a stop just under ` +
-        `${money(b.l)}, you would have been taken out at the worst moment of the period ` +
-        `and then watched it recover without you.`,
+        `Price was sold down to ${money(b.l)}, then buyers pushed it back up and it ` +
+        `closed at ${money(b.c)}, ${Math.round(((b.c - b.l) / (b.h - b.l || 1)) * 100)}% ` +
+        `of the way from the low to the high. A stop at ${moneyUp(b.l)} or higher would ` +
+        `have been hit at the worst moment of the period, and you would have watched it ` +
+        `recover without you. A stop a little under ${moneyDown(b.l)} would have survived, ` +
+        `because price never traded lower than that.`,
     };
   }
   if (kind === "hardUp" || kind === "hardDown") {
@@ -177,9 +186,9 @@ function reading(b: Bar): { name: string; text: string } {
       name: `A hard close ${dir}ward`,
       text:
         `It opened at ${money(b.o)} and closed at ${money(b.c)}, and the body takes up ` +
-        `${Math.round(s.body * 100)}% of the whole candle — there is very little left ` +
-        `over at either end. One side held it from start to finish. That is a period ` +
-        `with a clear winner.`,
+        `${Math.round(s.body * 100)}% of the whole candle, so the wicks share only the ` +
+        `other ${100 - Math.round(s.body * 100)}%. One side held it for most of the ` +
+        `period. That is a period with a clear winner.`,
     };
   }
   return {
@@ -336,13 +345,16 @@ function BigCandle({ bar, date }: { bar: Bar; date?: string }) {
 /* --------------------------- closing prices only --------------------------- */
 
 const L_W = 900;
-const L_H = 240;
+/* Same height and padding as the candle strip above, so both share one price scale. */
+const L_H = 250;
 const L_PAD = { top: 16, right: 64, bottom: 24, left: 10 };
 
 function CloseOnly({ bars }: { bars: Bar[] }) {
   const closes = bars.map((b) => b.c);
-  const lo = Math.min(...closes);
-  const hi = Math.max(...closes);
+  /* The scale comes from the highs and lows, exactly as the candle chart's does,
+     so a dollar is the same number of pixels here as on the candles. */
+  const lo = Math.min(...bars.map((b) => b.l));
+  const hi = Math.max(...bars.map((b) => b.h));
   const span = hi - lo || 1;
   const innerW = L_W - L_PAD.left - L_PAD.right;
   const innerH = L_H - L_PAD.top - L_PAD.bottom;
@@ -350,6 +362,7 @@ function CloseOnly({ bars }: { bars: Bar[] }) {
     L_PAD.left + (i / Math.max(bars.length - 1, 1)) * innerW;
   const y = (v: number) =>
     L_PAD.top + innerH - ((v - (lo - span * 0.08)) / (span * 1.16)) * innerH;
+  const ticks = Array.from({ length: 5 }, (_, i) => lo - span * 0.08 + (span * 1.16 * i) / 4);
 
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-surface">
@@ -359,7 +372,7 @@ function CloseOnly({ bars }: { bars: Bar[] }) {
         role="img"
         aria-label={
           `The same ${bars.length} periods drawn as a single line joining the closing ` +
-          `prices. The highs and lows are not shown at all.`
+          `prices, on the same price scale as the candles. The highs and lows are not shown.`
         }
         style={{ display: "block", height: "auto" }}
       >
@@ -371,24 +384,18 @@ function CloseOnly({ bars }: { bars: Bar[] }) {
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"
         />
-        <text
-          x={L_W - L_PAD.right + 8}
-          y={y(hi) + 4}
-          fill="var(--muted)"
-          fontSize="11"
-          fontFamily="var(--font-mono)"
-        >
-          {hi.toFixed(2)}
-        </text>
-        <text
-          x={L_W - L_PAD.right + 8}
-          y={y(lo) + 4}
-          fill="var(--muted)"
-          fontSize="11"
-          fontFamily="var(--font-mono)"
-        >
-          {lo.toFixed(2)}
-        </text>
+        {ticks.map((v, i) => (
+          <text
+            key={i}
+            x={L_W - L_PAD.right + 8}
+            y={y(v) + 4}
+            fill="var(--muted)"
+            fontSize="11"
+            fontFamily="var(--font-mono)"
+          >
+            {v.toFixed(2)}
+          </text>
+        ))}
       </svg>
     </div>
   );
@@ -437,11 +444,7 @@ export default function CandleAnatomy() {
             height={250}
             focusIndex={index}
             onFocus={setIndex}
-            ariaLabel={
-              `${BARS.length} periods of made-up practice prices drawn as candles. ` +
-              `Period ${index + 1} is picked out; it opened at ${money(bar.o)} and ` +
-              `closed at ${money(bar.c)}.`
-            }
+            ariaLabel={`Practice chart of ${BARS.length} candles: pick one`}
           />
         )}
       </div>
@@ -460,8 +463,8 @@ export default function CandleAnatomy() {
           {closesOnly ? "Show the candles again" : "Show closing prices only"}
         </button>
         <span className="text-xs text-muted">
-          The same days as one line. Notice how much calmer it looks once the highs
-          and lows are thrown away.
+          The same days as one line, on the same price scale. Only the closing prices
+          are joined, so every high and low in between disappears.
         </span>
       </div>
 
@@ -538,7 +541,8 @@ export default function CandleAnatomy() {
             </div>
             <p className="mt-1.5 text-xs text-muted">
               Move along the stretch one period at a time, or tap any candle on the
-              chart above.
+              chart above. On a keyboard, tab to the chart and use the left and right
+              arrow keys.
             </p>
           </div>
 
@@ -595,9 +599,9 @@ export default function CandleAnatomy() {
         </p>
         <p className="mt-1.5">
           Ask for a long wick underneath, note the low it reached, then switch to closing
-          prices only. The dip and the recovery collapse into a line that barely moves.
-          It is the same period. A stop sitting inside that wick would have been taken
-          out, and the line would never have shown you why.
+          prices only. The line joins the closes, so the dip to that low is not there.
+          It is the same period. A stop at or above that low would have been taken out,
+          and the line would never have shown you why.
         </p>
       </div>
 

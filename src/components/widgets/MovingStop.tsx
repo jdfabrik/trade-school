@@ -4,6 +4,7 @@ import { useId, useMemo, useState } from "react";
 import CandleChart, { type Marker, type PriceLine } from "@/components/CandleChart";
 import { Stat } from "@/components/ui";
 import { REGIMES, type Bar } from "@/data/index";
+import { wholeShares } from "@/lib/trade";
 
 /**
  * "Move the stop" — the one habit that turns a planned small loss into an
@@ -69,7 +70,7 @@ function build(
     entryIndex: PRE,
     entry: regime.bars[index].c,
     risk,
-    size: Math.max(1, Math.floor(RISK_BUDGET / risk)),
+    size: Math.max(1, wholeShares(RISK_BUDGET / risk)),
   };
 }
 
@@ -104,12 +105,24 @@ export default function MovingStop() {
 
   const [day, setDay] = useState(0);
   const [stop, setStop] = useState(SCENARIOS[0].entry - SCENARIOS[0].risk);
-  const [movedAway, setMovedAway] = useState(false);
   const [closed, setClosed] = useState<Outcome | null>(null);
+  /* Whether any day was actually PLAYED with the stop wider / tighter than the
+     plan. Moving it back before a day plays leaves no mark. */
+  const [playedWide, setPlayedWide] = useState(false);
+  const [playedTight, setPlayedTight] = useState(false);
+  /* Whether the extra room was ever USED: a day played with the stop wider than
+     the plan on which price reached where the planned stop sat. Without that,
+     widening changed nothing, whatever happened afterwards. */
+  const [roomUsed, setRoomUsed] = useState(false);
 
   const startingStop = scen.entry - scen.risk;
   const lastClose = scen.bars[scen.entryIndex + day].c;
   const open = closed === null;
+
+  /* Where the stop is NOW decides what we say, not where it has been. */
+  const widened = stop < startingStop - 1e-9;
+  /** What the plan really puts at stake: shares times the gap to the stop. */
+  const plannedLoss = scen.size * scen.risk;
 
   /* What the same trade does if you never touch the stop. Fixed per stretch. */
   const disciplined = useMemo(() => replay(scen, scen.entry - scen.risk), [scen]);
@@ -130,15 +143,16 @@ export default function MovingStop() {
     setWhich(index);
     setDay(0);
     setStop(next.entry - next.risk);
-    setMovedAway(false);
     setClosed(null);
+    setPlayedWide(false);
+    setPlayedTight(false);
+    setRoomUsed(false);
   }
 
   function moveStop(value: number) {
     if (!open) return;
     const next = Math.min(value, maxStop);
     setStop(next);
-    if (next < startingStop - 1e-9) setMovedAway(true);
   }
 
   function advance(steps: number) {
@@ -148,11 +162,16 @@ export default function MovingStop() {
     for (let n = 0; n < steps && out === null && d < POST; n += 1) {
       d += 1;
       const bar = scen.bars[scen.entryIndex + d];
+      if (stop < startingStop - 1e-9 && bar.l <= startingStop) setRoomUsed(true);
       if (bar.l <= stop) {
         out = { day: d, price: stop, reason: "stop" };
       } else if (d === POST) {
         out = { day: d, price: bar.c, reason: "end" };
       }
+    }
+    if (d > day) {
+      if (stop < startingStop - 1e-9) setPlayedWide(true);
+      if (stop > startingStop + 1e-9) setPlayedTight(true);
     }
     setDay(d);
     setClosed(out);
@@ -215,6 +234,33 @@ export default function MovingStop() {
   const yourR = closed ? inR(closed.price) : inR(lastClose);
   const disciplinedR = inR(disciplined.price);
 
+  const same = Math.abs(yourR - disciplinedR) < 1e-9;
+  // The plan's own stop was reached whenever the room was used, so the plan
+  // finished at exactly −1R: "more than the plan allowed" means worse than −1R.
+  const tightSentence =
+    same
+      ? "Moving it closer made no difference this time."
+      : yourR > disciplinedR
+        ? "Moving it closer later kept more of the trade."
+        : "Moving it closer later took you out sooner than the plan would have.";
+  const verdict = roomUsed
+    ? same
+      ? "Giving it room kept you in past your planned stop, and it ended exactly where the plan would have. The risk was still bigger than the plan."
+      : yourR > disciplinedR
+        ? "Giving it room paid this time. Read that sentence again, because it is exactly why the habit is so hard to break — and the next stretch is the same decision with a different ending."
+        : "Giving it room cost you more than the plan allowed. The loss you agreed to was one R; this was not."
+    : playedWide
+      ? `You gave it more room, but price never reached your original stop while it was wider, so the extra room made no difference. The risk was still bigger than the plan, even though it did not cost you.${
+          playedTight ? ` ${tightSentence}` : ""
+        }`
+      : playedTight
+        ? same
+          ? "You moved the stop closer, and it made no difference this time. Closer is the direction it is allowed to move."
+          : yourR > disciplinedR
+            ? "You moved the stop closer and kept more of the trade. That is the direction it is allowed to move."
+            : "You moved the stop closer and it took you out sooner than the plan would have. That is the price of tightening: you keep the risk small and sometimes give up a good trade."
+        : "You left the stop where you planned it. Whatever the number says, that was the trade you decided to take.";
+
   return (
     <section className="card p-5 sm:p-6" aria-labelledby={headingId}>
       <h2 id={headingId} className="font-display text-lg font-semibold">
@@ -222,7 +268,7 @@ export default function MovingStop() {
       </h2>
       <p className="mt-1 text-sm text-muted">
         You bought at {money2(scen.entry)} and put a stop {money2(scen.risk)} below, at{" "}
-        {money2(startingStop)}. That was the plan: {money0(RISK_BUDGET)} at stake across{" "}
+        {money2(startingStop)}. That was the plan: about {money0(plannedLoss)} at stake across{" "}
         {scen.size} shares, and it is what one R means for this trade.
       </p>
       <p className="mt-2 text-sm text-muted">
@@ -331,11 +377,11 @@ export default function MovingStop() {
 
       {/* ------------------------------ live stakes -------------------------- */}
       <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Planned loss" value={money0(RISK_BUDGET)} />
+        <Stat label="Planned loss" value={money0(plannedLoss)} />
         <Stat
           label="Most it can cost now"
           value={worstCase <= 0 ? "nothing" : money0(worstCase)}
-          tone={worstCase > RISK_BUDGET + 1e-9 ? "sell" : "buy"}
+          tone={worstCase > plannedLoss + 1e-9 ? "sell" : "buy"}
         />
         <Stat
           label="Which is"
@@ -347,9 +393,9 @@ export default function MovingStop() {
         <Stat label="Shares" value={scen.size.toLocaleString("en-US")} />
       </div>
 
-      {movedAway && open && (
+      {widened && open && (
         <div className="mt-3 rounded-xl border border-warn/30 bg-warn-soft px-4 py-3 text-sm text-warn">
-          You have given the trade more room. The {money0(RISK_BUDGET)} you agreed to
+          You have given the trade more room. The {money0(plannedLoss)} you agreed to
           lose is now a possible {money0(worstCase)} — {worstR.toFixed(1)} times the risk
           you signed up for. Nothing about the trade improved when you did that. Only
           the size of the loss changed.
@@ -402,13 +448,7 @@ export default function MovingStop() {
           </p>
 
           <p className="mt-2 text-sm text-muted">
-            {movedAway
-              ? yourR > disciplinedR
-                ? "Giving it room paid this time. Read that sentence again, because it is exactly why the habit is so hard to break — and the next stretch is the same decision with a different ending."
-                : "Giving it room cost you more than the plan allowed. The loss you agreed to was one R; this was not."
-              : yourR > disciplinedR
-                ? "You moved the stop toward profit and kept more of the trade. That is the direction it is allowed to move."
-                : "You left the stop where you planned it. Whatever the number says, that was the trade you decided to take."}
+            {verdict}
           </p>
         </div>
       )}
@@ -440,8 +480,8 @@ export default function MovingStop() {
         </p>
         <p className="mt-1.5">
           Play all three stretches and widen the stop every time. One of them rewards it
-          handsomely. One of them keeps falling and takes several times the loss you
-          agreed to. One never threatens the stop at all. On the day you have to decide
+          handsomely. One of them keeps falling and takes up to three times the loss you
+          agreed to, depending on how far you moved the stop. One never threatens the stop at all. On the day you have to decide
           they look the same, because they are the same picture: a trade going against
           you and no way of knowing which kind it is.
         </p>

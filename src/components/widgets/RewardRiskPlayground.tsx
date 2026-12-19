@@ -34,11 +34,35 @@ const OUT_OF = 20;
 const money2 = (n: number) => `$${n.toFixed(2)}`;
 const money0 = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 
+/**
+ * Prices carry float dust: $0.40 below and $1.20 above the buy works out at
+ * 2.99999999999996 to 1, a break-even of 25.0000000000002%, and rounding that
+ * up to whole trades said 6 of 20 instead of 5. No slider position lands
+ * closer than 0.004 of a trade to a whole number unless it is meant to land
+ * on it, so anything within a billionth is treated as exact.
+ */
+const TOLERANCE = 1e-9;
+
+/** Wins out of `outOf` needed to at least break even. */
+function winsNeeded(breakeven: number, outOf: number): number {
+  return Math.ceil((breakeven / 100) * outOf - TOLERANCE);
+}
+
+/**
+ * The break-even rate to one decimal, unless that would point at a different
+ * count of dots. 5.04% rounds to "5.0%", which reads as one win in 20 when
+ * two are needed; in those few positions a second decimal is shown.
+ */
+function formatBreakeven(breakeven: number, needed: number, outOf: number): string {
+  const one = breakeven.toFixed(1);
+  if (winsNeeded(Number(one), outOf) === needed) return one;
+  return breakeven.toFixed(2);
+}
+
 export default function RewardRiskPlayground() {
   const headingId = useId();
   const stopId = useId();
   const targetId = useId();
-  const dotsId = useId();
 
   const [stopDistance, setStopDistance] = useState(1);
   const [targetDistance, setTargetDistance] = useState(3);
@@ -48,12 +72,13 @@ export default function RewardRiskPlayground() {
     const target = ENTRY + targetDistance;
     const rr = plannedRR({ entry: ENTRY, stop, target });
     const breakeven = breakevenWinRate(rr);
-    const needed = Math.ceil((breakeven / 100) * OUT_OF);
+    const needed = winsNeeded(breakeven, OUT_OF);
     return {
       stop,
       target,
       rr,
       breakeven,
+      breakevenText: formatBreakeven(breakeven, needed, OUT_OF),
       needed,
       payout: RISK_BUDGET * rr,
     };
@@ -84,7 +109,7 @@ export default function RewardRiskPlayground() {
     `Made-up practice prices with a buy at ${money2(ENTRY)}, a stop at ` +
     `${money2(sums.stop)} and a target at ${money2(sums.target)}. That is a reward to ` +
     `risk of ${sums.rr.toFixed(1)} to 1, so you would need to win ` +
-    `${sums.breakeven.toFixed(1)} per cent of the time to end level.`;
+    `${sums.breakevenText} per cent of the time to end level.`;
 
   return (
     <section className="card p-5 sm:p-6" aria-labelledby={headingId}>
@@ -176,7 +201,7 @@ export default function RewardRiskPlayground() {
         <Stat label="Reward to risk" value={`${sums.rr.toFixed(1)} : 1`} />
         <Stat
           label="Wins needed to break even"
-          value={`${sums.breakeven.toFixed(1)}%`}
+          value={`${sums.breakevenText}%`}
         />
         <Stat label="If it works" value={money0(sums.payout)} tone="buy" />
         <Stat label="If it does not" value={money0(RISK_BUDGET)} tone="sell" />
@@ -189,13 +214,12 @@ export default function RewardRiskPlayground() {
 
       {/* --------------------------- twenty trades --------------------------- */}
       <div className="mt-5 rounded-xl border border-border bg-surface-2 px-4 py-4">
-        <p id={dotsId} className="font-mono text-[11px] uppercase tracking-wide text-muted">
+        <p className="font-mono text-[11px] uppercase tracking-wide text-muted">
           Out of your next 20 trades, wins needed just to end level
         </p>
         <div
           role="img"
-          aria-labelledby={dotsId}
-          aria-label={`${sums.needed} of 20 trades would have to win.`}
+          aria-label={`${sums.needed} of your next 20 trades would have to win just to end level.`}
           className="mt-2.5 flex flex-wrap gap-1.5"
         >
           {Array.from({ length: OUT_OF }, (_, i) => (

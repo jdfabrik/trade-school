@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toolById } from "@/content/tools";
 import { lessonBySlug } from "@/content/lessons";
 import type { Tool } from "@/content/types";
+import { wholeShares } from "@/lib/trade";
 
 function format(value: number, unit: Tool["unit"]): string {
   if (!Number.isFinite(value)) return "—";
@@ -18,10 +19,8 @@ function format(value: number, unit: Tool["unit"]): string {
       return `${value.toFixed(2)}%`;
     case "ratio":
       return value.toFixed(2);
-    case "units": {
-      const whole = Math.floor(value);
-      return whole.toLocaleString("en-US");
-    }
+    case "units":
+      return wholeShares(value).toLocaleString("en-US");
   }
 }
 
@@ -50,7 +49,10 @@ export default function Calculator({ toolId }: { toolId: string }) {
     }),
   );
 
-  const result = tool.compute(values);
+  const exact = tool.compute(values);
+  const most = tool.cap ? tool.cap(values) : NaN;
+  const capped = Number.isFinite(exact) && Number.isFinite(most) && wholeShares(most) < wholeShares(exact);
+  const result = capped ? most : exact;
   const example = tool.example;
   const atExample =
     example !== undefined &&
@@ -60,7 +62,10 @@ export default function Calculator({ toolId }: { toolId: string }) {
 
   const lesson = lessonBySlug(tool.lessonSlug);
   const fractionalUnits =
-    tool.unit === "units" && Number.isFinite(result) && result !== Math.floor(result);
+    tool.unit === "units" &&
+    !capped &&
+    Number.isFinite(result) &&
+    Math.abs(result - Math.round(result)) > 1e-6;
 
   return (
     <section id={tool.id} className="card scroll-mt-24 p-5">
@@ -117,6 +122,17 @@ export default function Calculator({ toolId }: { toolId: string }) {
         <p className="mt-3 text-xs text-muted">
           Fill in every box with a number that makes sense. A stop at the same price
           as the entry has no risk to divide by, so there is no answer to give.
+        </p>
+      )}
+
+      {capped && (
+        <p className="mt-3 text-xs text-warn">
+          The formula asks for{" "}
+          <strong className="tabular font-mono">{wholeShares(exact).toLocaleString("en-US")}</strong>{" "}
+          shares, but the account only buys{" "}
+          <strong className="tabular font-mono">{wholeShares(most).toLocaleString("en-US")}</strong> at
+          that price. A stop this tight is too tight to size properly; it is not a reason to buy more
+          than you can pay for.
         </p>
       )}
 

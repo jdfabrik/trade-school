@@ -10,7 +10,7 @@ import { gradeTrade } from "@/lib/grade";
 import { addTrade, blankTrade, newTradeId } from "@/lib/journal";
 import { journalStore, rulesStore } from "@/lib/clientStore";
 import { loadAccountSize, saveAccountSize } from "@/lib/rules";
-import { affordableSize, riskPercent, riskPerUnit, plannedRR } from "@/lib/trade";
+import { affordableSize, riskPercent, riskPerUnit, plannedRR, wholeShares } from "@/lib/trade";
 import { SETUP_NAMES } from "@/content/setups";
 import { getShot } from "@/lib/screenshots";
 import ScreenshotReader from "@/components/ScreenshotReader";
@@ -402,7 +402,7 @@ export default function TradeForm() {
                         <>
                           Your {rules.maxRiskPct}% limit would allow{" "}
                           <strong className="tabular text-fg">
-                            {Math.floor(sizing.byRisk).toLocaleString()}
+                            {wholeShares(sizing.byRisk).toLocaleString()}
                           </strong>
                           , but {money(accountSize)} only buys{" "}
                           <strong className="tabular text-fg">

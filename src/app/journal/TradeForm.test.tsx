@@ -93,6 +93,15 @@ describe("the size hint cannot recommend more than the account can buy", () => {
     expect(hint.textContent?.toLowerCase()).toContain("too tight");
   });
 
+  it("quotes the rule's own number without losing a share to floating point", async () => {
+    const user = userEvent.setup();
+    render(<TradeForm />);
+    // $250 over a 20-cent stop is exactly 1,250 shares; the cash buys 1,228
+    await fillBasics(user, { entry: "20.35", stop: "20.15", size: "1" });
+    const hint = screen.getByText(/only buys/i);
+    expect(hint.textContent).toMatch(/would allow\s*1,250/);
+  });
+
   it("leaves an ordinary trade's suggestion alone", async () => {
     const user = userEvent.setup();
     render(<TradeForm />);

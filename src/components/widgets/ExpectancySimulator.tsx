@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState } from "react";
 import { Callout, Stat } from "@/components/ui";
+import OptionGroup from "@/components/OptionGroup";
 import {
   breakevenWinRate,
   cumulativeR,
@@ -11,7 +12,7 @@ import {
 } from "@/lib/trade";
 
 /**
- * "Run 100 trades" — what an edge actually feels like while you are living
+ * "Run N trades" — what an edge actually feels like while you are living
  * through it.
  *
  * The lesson is not in any single run. It is in pressing the button again with
@@ -102,8 +103,26 @@ const COUNTS = [50, 100, 250];
 const FIRST_SEED = 8_675_309;
 const KEEP = 5;
 
+/** True when a figure would print as 0.0R, so it must carry no sign. */
+const isZeroR = (n: number) => Number(Math.abs(n).toFixed(1)) === 0;
+
 const showR = (n: number) =>
-  `${n < 0 ? "−" : "+"}${Math.abs(n).toFixed(1)}R`;
+  isZeroR(n) ? "0.0R" : `${n < 0 ? "−" : "+"}${Math.abs(n).toFixed(1)}R`;
+
+/**
+ * A per-trade average, which can be tiny but real. It is level only when it is
+ * truly zero; otherwise it gets as many decimals as it takes to show a non-zero
+ * number, so the sign printed is always the true one.
+ */
+const showEdge = (n: number) => {
+  if (Math.abs(n) < 1e-9) return "0.0R";
+  for (const d of [1, 2, 3]) {
+    if (Number(Math.abs(n).toFixed(d)) !== 0) {
+      return `${n < 0 ? "−" : "+"}${Math.abs(n).toFixed(d)}R`;
+    }
+  }
+  return `${n < 0 ? "−" : "+"}${Math.abs(n).toExponential(0)}R`;
+};
 
 export default function ExpectancySimulator() {
   const headingId = useId();
@@ -136,9 +155,15 @@ export default function ExpectancySimulator() {
   }
 
   const breakeven = breakevenWinRate(settings.rr);
-  const hasEdge = settings.winPct > breakeven;
   /** What the settings pay per trade on average, before luck gets involved. */
   const onPaper = (settings.winPct / 100) * settings.rr - (1 - settings.winPct / 100);
+  /*
+   * Judged by what is printed: anything that shows as 0.0R is "level", never a
+   * win or a loss, so the words can not disagree with the number beside them.
+   */
+  const isLevel = Math.abs(onPaper) < 1e-9;
+  const hasEdge = !isLevel && onPaper > 0;
+  const smallEdge = Math.abs(onPaper) < 0.1;
 
   const geom = useMemo(() => {
     const curves = [current.curve, ...history.map((h) => h.curve)];
@@ -159,8 +184,11 @@ export default function ExpectancySimulator() {
       line: (curve: number[]) =>
         curve.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" "),
       ticks: Array.from({ length: 5 }, (_, i) => yMin + (span * i) / 4),
-      tickText: (v: number) =>
-        `${v < 0 ? "−" : ""}${Math.abs(v).toFixed(span < 8 ? 1 : 0)}R`,
+      tickText: (v: number) => {
+        const digits = span < 8 ? 1 : 0;
+        const body = Math.abs(v).toFixed(digits);
+        return `${v < 0 && Number(body) !== 0 ? "−" : ""}${body}R`;
+      },
     };
   }, [current, history]);
 
@@ -180,7 +208,7 @@ export default function ExpectancySimulator() {
   return (
     <section className="card p-5 sm:p-6" aria-labelledby={headingId}>
       <h2 id={headingId} className="font-display text-lg font-semibold">
-        Run 100 trades
+        Run {settings.count} trades
       </h2>
       <p className="mt-1 text-sm text-muted">
         Set a win rate and a reward, then let a run of trades play out. Every trade
@@ -244,31 +272,13 @@ export default function ExpectancySimulator() {
         <legend className="font-mono text-xs uppercase tracking-widest text-muted">
           How many trades
         </legend>
-        <div
-          role="radiogroup"
-          aria-label="How many trades to run"
-          className="mt-2 grid grid-cols-3 gap-2"
-        >
-          {COUNTS.map((n) => {
-            const active = settings.count === n;
-            return (
-              <button
-                key={n}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => change({ count: n })}
-                className={`tabular rounded-xl border px-3 py-2.5 font-mono text-sm transition-colors ${
-                  active
-                    ? "border-accent bg-accent-soft text-accent"
-                    : "border-border text-muted hover:border-accent hover:text-fg"
-                }`}
-              >
-                {n}
-              </button>
-            );
-          })}
-        </div>
+        <OptionGroup
+          label="How many trades to run"
+          value={settings.count}
+          onChange={(n) => change({ count: n })}
+          options={COUNTS.map((n) => ({ value: n, label: String(n) }))}
+          className="mt-2"
+        />
         <p className="mt-1.5 text-xs text-muted">
           How long a stretch you are looking at. Fifty trades is a busy month for
           many people; two hundred and fifty is closer to a year.
@@ -281,19 +291,26 @@ export default function ExpectancySimulator() {
           At {settings.rr.toFixed(1)} : 1 you need to win{" "}
           <strong className="tabular font-mono">{breakeven.toFixed(1)}%</strong> of the
           time just to end level.{" "}
-          {hasEdge ? (
+          {isLevel ? (
+            <>
+              You are set to {settings.winPct}%, so on average these settings come
+              out about level:{" "}
+              <strong className="tabular font-mono">{showEdge(onPaper)}</strong> a
+              trade. Over time they go nowhere.
+            </>
+          ) : hasEdge ? (
             <>
               You are set to {settings.winPct}%, so on average these settings make{" "}
               <strong className="tabular font-mono text-buy">
-                {showR(onPaper)}
+                {showEdge(onPaper)}
               </strong>{" "}
-              a trade.
+              a trade{smallEdge ? ". That is a small edge, but a real one" : ""}.
             </>
           ) : (
             <>
               You are set to {settings.winPct}%, so on average these settings lose{" "}
               <strong className="tabular font-mono text-sell">
-                {showR(onPaper)}
+                {showEdge(Math.abs(onPaper)).replace(/^\+/, "")}
               </strong>{" "}
               a trade.
             </>
@@ -303,7 +320,7 @@ export default function ExpectancySimulator() {
 
       {!hasEdge && (
         <Callout tone="warn">
-          These settings have no edge. However good a single run looks, running it
+          These settings have no real edge. However good a single run looks, running it
           enough times ends in the same place. Nudge the win rate up, or ask a win to
           pay more, and watch the paper figure above cross zero.
         </Callout>
@@ -438,15 +455,17 @@ export default function ExpectancySimulator() {
         <Stat
           label="Where it ended"
           value={showR(current.finalR)}
-          tone={current.finalR >= 0 ? "buy" : "sell"}
+          tone={isZeroR(current.finalR) ? undefined : current.finalR > 0 ? "buy" : "sell"}
         />
         <Stat label="Average per trade" value={showR(current.perTrade)} />
         <Stat label="Wins" value={`${current.achievedWin.toFixed(1)}%`} />
         <Stat label="Longest losing run" value={`${current.longestLoss} in a row`} />
         <Stat
           label="Worst fall from a high"
-          value={`−${current.drawdown.toFixed(1)}R`}
-          tone="sell"
+          value={
+            isZeroR(current.drawdown) ? "0.0R" : `−${current.drawdown.toFixed(1)}R`
+          }
+          tone={isZeroR(current.drawdown) ? undefined : "sell"}
         />
         <Stat
           label="Wins needed to end level"

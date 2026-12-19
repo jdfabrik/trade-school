@@ -2,9 +2,10 @@
 
 import { useId, useMemo, useState } from "react";
 import CandleChart from "@/components/CandleChart";
+import OptionGroup from "@/components/OptionGroup";
 import { Stat } from "@/components/ui";
 import { REGIMES, type Bar } from "@/data/index";
-import { positionSize } from "@/lib/trade";
+import { affordableSize, wholeShares } from "@/lib/trade";
 
 /**
  * "Put the stop somewhere" — position sizing, felt rather than read.
@@ -15,9 +16,10 @@ import { positionSize } from "@/lib/trade";
  * wildly, and the money at risk, which never moves at all.
  *
  * The comparison rows at the bottom are the same three distances printed in the
- * position-sizing lesson. At the default account and risk they come out at 500,
- * 200 and 50 shares, exactly as the lesson says — so a learner who has just read
- * the table can see it is the same sum and not a different one.
+ * position-sizing lesson. The lesson's sum gives 500, 200 and 50 shares at the
+ * default account and risk; here the $0.50 row reads 249, because 500 shares at
+ * $100 is $50,000 and the account holds $25,000. Every count on this screen is
+ * capped by the cash (affordableSize), and the screen says so when it is.
  */
 
 const REGIME = REGIMES.find((r) => r.id === "choppy") ?? REGIMES[0];
@@ -33,36 +35,59 @@ const COMPARE = [0.5, 1.25, 5];
 const money0 = (n: number) =>
   `$${Math.round(n).toLocaleString("en-US")}`;
 const money2 = (n: number) => `$${n.toFixed(2)}`;
+/** Dollars and cents with thousands commas: $24.50, $1,249.75. */
+const cents = (n: number) =>
+  `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/**
+ * Whole dollars when the amount is whole dollars, cents when it is not. A
+ * $12.50 budget printed as "$13" makes the worked sum on screen wrong.
+ */
+const money = (n: number) =>
+  Math.abs(n - Math.round(n)) < 0.005 ? money0(n) : cents(n);
 const shares = (n: number) => `${n.toLocaleString("en-US")}`;
+/** A share count that is not whole, printed so it never looks whole. */
+const fraction = (n: number) => {
+  // Strip float dust first: $37.50 ÷ $2.40 is 15.625, which the computer
+  // holds as 15.6249999… and would print as 15.62.
+  const two = Number(n.toPrecision(12)).toFixed(2);
+  if (!two.endsWith(".00")) return two;
+  return `${n < Math.round(n) ? "just under" : "just over"} ${shares(Math.round(n))}`;
+};
 
 export default function SizingPlayground() {
   const headingId = useId();
   const stopId = useId();
   const riskId = useId();
 
-  const [distance, setDistance] = useState(1);
+  const [distance, setDistance] = useState(1.25);
   const [riskPct, setRiskPct] = useState(1);
   const [account, setAccount] = useState(25000);
 
   const sums = useMemo(() => {
     const stop = ENTRY - distance;
     const budget = account * (riskPct / 100);
-    const exact = positionSize(account, riskPct, ENTRY, stop);
-    const whole = Number.isFinite(exact) ? Math.floor(exact) : 0;
-    const risked = whole * distance;
-    const cost = whole * ENTRY;
+    const sized = affordableSize(account, riskPct, ENTRY, stop, { explain: true });
+    const whole = Number.isFinite(sized.size) ? sized.size : 0;
+    // What the rule alone asks for, before the cash cap, in whole shares.
+    const ruleWhole = Number.isFinite(sized.byRisk) ? wholeShares(sized.byRisk) : 0;
     return {
       stop,
       budget,
-      exact,
+      byRisk: sized.byRisk,
+      ruleWhole,
+      // The rule's answer is a whole number of shares when it is one up to float
+      // dust (249.9999999 is 250) — the same tolerance wholeShares uses. Then
+      // there is nothing to round down, and the sentence must not say there is.
+      ruleIsWhole:
+        Number.isFinite(sized.byRisk) &&
+        Math.abs(sized.byRisk - Math.round(sized.byRisk)) <
+          1e-9 * Math.max(1, Math.abs(sized.byRisk)),
+      limitedByCash: sized.limitedByCash,
       whole,
-      risked,
-      cost,
-      costPct: (cost / account) * 100,
+      risked: whole * distance,
+      cost: whole * ENTRY,
     };
   }, [distance, riskPct, account]);
-
-  const overAccount = sums.cost > account;
 
   const chartLabel =
     `Made-up practice prices with a buy marked at ${money2(ENTRY)} on the last bar and ` +
@@ -143,61 +168,79 @@ export default function SizingPlayground() {
             className="mt-2 h-7 w-full cursor-pointer"
           />
           <p className="mt-1 text-xs text-muted">
-            What one loss is allowed to cost — {money0(sums.budget)} here. Set this
+            What one loss is allowed to cost — {money(sums.budget)} here. Set this
             once and leave it alone; it is not meant to move trade by trade.
           </p>
         </div>
       </div>
 
-      <fieldset className="mt-5">
-        <legend className="font-mono text-xs uppercase tracking-widest text-muted">
-          Account
-        </legend>
-        <div
-          role="radiogroup"
-          aria-label="Account size"
-          className="mt-2 grid grid-cols-3 gap-2"
+      <div className="mt-5">
+        <p
+          aria-hidden="true"
+          className="font-mono text-xs uppercase tracking-widest text-muted"
         >
-          {ACCOUNTS.map((size) => {
-            const active = account === size;
-            return (
-              <button
-                key={size}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => setAccount(size)}
-                className={`tabular rounded-xl border px-3 py-2.5 font-mono text-sm transition-colors ${
-                  active
-                    ? "border-accent bg-accent-soft text-accent"
-                    : "border-border text-muted hover:border-accent hover:text-fg"
-                }`}
-              >
-                {money0(size)}
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
+          Account
+        </p>
+        <OptionGroup
+          label="Account size"
+          value={account}
+          onChange={setAccount}
+          options={ACCOUNTS.map((size) => ({ value: size, label: money0(size) }))}
+          columns={3}
+          className="mt-2"
+        />
+      </div>
 
       {/* ------------------------------- answers ----------------------------- */}
       <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Risk per share" value={money2(distance)} />
         <Stat label="Shares to buy" value={shares(sums.whole)} tone="buy" />
-        <Stat label="If the stop is hit" value={money0(sums.risked)} tone="sell" />
+        <Stat
+          label="If the stop is hit"
+          // Capped by cash, the loss is a little under the budget; whole dollars
+          // would round it straight back up to the budget and hide the difference.
+          value={sums.limitedByCash ? cents(sums.risked) : money(sums.risked)}
+          tone="sell"
+        />
         <Stat label="Position would cost" value={money0(sums.cost)} />
       </div>
 
       <div className="mt-3 rounded-xl border border-border bg-surface-2 px-4 py-3 text-sm">
         <p>
-          <span className="tabular font-mono">{money0(sums.budget)}</span> of risk ÷{" "}
+          <span className="tabular font-mono">{money(sums.budget)}</span> of risk ÷{" "}
           <span className="tabular font-mono">{money2(distance)}</span> a share ={" "}
-          <span className="tabular font-mono">{sums.exact.toFixed(1)}</span> shares, which
-          you round down to{" "}
-          <strong className="tabular font-mono text-fg">{shares(sums.whole)}</strong>.
-          Being stopped out then costs{" "}
-          <strong className="tabular font-mono text-sell">{money0(sums.risked)}</strong> —
-          near enough exactly the {riskPct.toFixed(2)}% you set, and never more.
+          {sums.ruleIsWhole ? (
+            <>
+              exactly{" "}
+              <strong className="tabular font-mono text-fg">
+                {shares(sums.ruleWhole)}
+              </strong>{" "}
+              shares.
+            </>
+          ) : (
+            <>
+              <span className="tabular font-mono">{fraction(sums.byRisk)}</span> shares,
+              which you round down to{" "}
+              <strong className="tabular font-mono text-fg">
+                {shares(sums.ruleWhole)}
+              </strong>
+              .
+            </>
+          )}{" "}
+          {sums.limitedByCash ? (
+            <>
+              You buy{" "}
+              <strong className="tabular font-mono text-fg">{shares(sums.whole)}</strong>,
+              so being stopped out costs{" "}
+              <strong className="tabular font-mono text-sell">{cents(sums.risked)}</strong>.
+            </>
+          ) : (
+            <>
+              Being stopped out then costs{" "}
+              <strong className="tabular font-mono text-sell">{money(sums.risked)}</strong>{" "}
+              — near enough exactly the {riskPct.toFixed(2)}% you set, and never more.
+            </>
+          )}
         </p>
         <p className="mt-2 text-muted">
           Round down, never up. Rounding up risks more than you decided to, and the
@@ -205,20 +248,19 @@ export default function SizingPlayground() {
         </p>
       </div>
 
-      {overAccount && (
-        <div className="mt-3 rounded-xl border border-warn/30 bg-warn-soft px-4 py-3 text-sm text-warn">
-          At this stop distance the position is worth {money0(sums.cost)} against a{" "}
-          {money0(account)} account — {Math.round(sums.costPct)}% of everything you have.
-          Your broker may simply not let you hold it. A very tight stop is not free: it
-          asks for a position so large that you may not be able to take it at all.
-        </div>
+      {sums.limitedByCash && (
+        <p className="mt-3 rounded-xl border border-warn/30 bg-warn-soft px-4 py-3 text-sm text-warn">
+          Your {money0(account)} only buys {shares(sums.whole)} shares at {money2(ENTRY)},
+          so this trade risks {cents(sums.risked)} — less than the{" "}
+          {cents(sums.budget)} your rule allows.
+        </p>
       )}
 
       {/* ----------------------------- comparison ---------------------------- */}
       <div className="mt-5 overflow-hidden rounded-xl border border-border">
         <table className="w-full border-collapse text-sm">
           <caption className="border-b border-border bg-surface-2 px-3 py-2 text-left text-xs text-muted">
-            The same {money0(sums.budget)} of risk, at three different stop distances
+            The same {money(sums.budget)} of risk, at three different stop distances
           </caption>
           <thead>
             <tr className="bg-surface-2 text-left font-mono text-[11px] uppercase tracking-wide text-muted">
@@ -235,7 +277,10 @@ export default function SizingPlayground() {
           </thead>
           <tbody>
             {COMPARE.map((d) => {
-              const whole = Math.floor(sums.budget / d);
+              const row = affordableSize(account, riskPct, ENTRY, ENTRY - d, {
+                explain: true,
+              });
+              const whole = Number.isFinite(row.size) ? row.size : 0;
               const mine = Math.abs(d - distance) < 1e-9;
               return (
                 <tr
@@ -251,9 +296,12 @@ export default function SizingPlayground() {
                   </th>
                   <td className="tabular px-3 py-2 text-right font-mono">
                     {shares(whole)}
+                    {row.limitedByCash && (
+                      <span className="ml-1.5 text-xs text-warn">all the cash buys</span>
+                    )}
                   </td>
                   <td className="tabular px-3 py-2 text-right font-mono text-sell">
-                    {money0(whole * d)}
+                    {money(whole * d)}
                   </td>
                 </tr>
               );
@@ -267,10 +315,15 @@ export default function SizingPlayground() {
           What to notice
         </p>
         <p className="mt-1.5">
-          Drag the stop from one end of its range to the other. The share count changes
-          by a factor of thirty. The money in the third box barely moves. Those two
-          facts are the same fact, and it is why a wide stop is not a bigger risk — it
-          is a smaller position.
+          Drag the stop from wide to tight. The share count climbs as the stop gets
+          closer, and the money in the third box barely moves. Those two facts are the
+          same fact, and it is why a wide stop is not a bigger risk — it is a smaller
+          position.
+        </p>
+        <p className="mt-2">
+          Keep dragging and the shares soon cost more than the account holds. From
+          there your cash, not your rule, sets the size, and the trade risks less than
+          you allowed.
         </p>
         <p className="mt-2 text-muted">
           A trade with a tight stop feels smaller because the position is bigger. It is

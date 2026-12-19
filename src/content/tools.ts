@@ -27,6 +27,7 @@ export const TOOLS: Tool[] = [
     ],
     compute: (v) => positionSize(v.account, v.riskPct, v.entry, v.stop),
     unit: "units",
+    cap: (v) => (v.entry > 0 ? v.account / v.entry : NaN),
     example: {
       values: { account: 25000, riskPct: 1, entry: 100, stop: 99 },
       expected: 250,

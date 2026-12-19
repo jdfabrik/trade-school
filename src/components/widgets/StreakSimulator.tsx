@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState } from "react";
 import { Stat } from "@/components/ui";
+import OptionGroup from "@/components/OptionGroup";
 
 /**
  * "What a losing streak costs" — the asymmetry between the hole and the climb.
@@ -158,31 +159,13 @@ export default function StreakSimulator() {
         <legend className="font-mono text-xs uppercase tracking-widest text-muted">
           Starting account
         </legend>
-        <div
-          role="radiogroup"
-          aria-label="Starting account size"
-          className="mt-2 grid grid-cols-3 gap-2"
-        >
-          {ACCOUNTS.map((size) => {
-            const active = account === size;
-            return (
-              <button
-                key={size}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => setAccount(size)}
-                className={`tabular rounded-xl border px-3 py-2.5 font-mono text-sm transition-colors ${
-                  active
-                    ? "border-accent bg-accent-soft text-accent"
-                    : "border-border text-muted hover:border-accent hover:text-fg"
-                }`}
-              >
-                {money(size)}
-              </button>
-            );
-          })}
-        </div>
+        <OptionGroup
+          label="Starting account size"
+          value={account}
+          onChange={setAccount}
+          options={ACCOUNTS.map((size) => ({ value: size, label: money(size) }))}
+          className="mt-2"
+        />
         <p className="mt-1.5 text-xs text-muted">
           Only the dollar figures change with this. The percentages below are
           identical whether you start with five thousand or five million.

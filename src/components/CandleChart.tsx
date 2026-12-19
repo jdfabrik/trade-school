@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo } from "react";
+import { useId, useMemo, type KeyboardEvent } from "react";
 import type { Bar } from "@/data/index";
 
 /**
@@ -45,6 +45,8 @@ export default function CandleChart({
   onFocus,
   ariaLabel,
   shadeBetween,
+  slots,
+  overlay,
 }: {
   bars: Bar[];
   dates?: string[];
@@ -57,12 +59,22 @@ export default function CandleChart({
   ariaLabel?: string;
   /** A shaded band, used to show the distance between two prices. */
   shadeBetween?: { from: number; to: number; tone: "buy" | "sell" };
+  /**
+   * Width of the chart in candles. With it, candles keep their place as more
+   * appear on the right; without it, the given candles fill the width.
+   */
+  slots?: number;
+  /** A line through one value per candle, such as a moving average. Drawn only as far as the candles go. */
+  overlay?: { values: number[]; label: string };
 }) {
   const clipId = useId();
 
   const geom = useMemo(() => {
     const prices = bars.flatMap((b) => [b.h, b.l]);
     for (const l of lines) if (Number.isFinite(l.price)) prices.push(l.price);
+    if (overlay) {
+      for (const v of overlay.values.slice(0, bars.length)) if (Number.isFinite(v)) prices.push(v);
+    }
     const lo = Math.min(...prices);
     const hi = Math.max(...prices);
     const span = hi - lo || 1;
@@ -71,7 +83,7 @@ export default function CandleChart({
 
     const innerW = W - PAD.left - PAD.right;
     const innerH = height - PAD.top - PAD.bottom;
-    const step = innerW / Math.max(bars.length, 1);
+    const step = innerW / Math.max(slots ?? bars.length, bars.length, 1);
 
     return {
       x: (i: number) => PAD.left + step * (i + 0.5),
@@ -81,7 +93,7 @@ export default function CandleChart({
       innerH,
       ticks: Array.from({ length: 5 }, (_, i) => yMin + ((yMax - yMin) * i) / 4),
     };
-  }, [bars, lines, height]);
+  }, [bars, lines, height, slots, overlay]);
 
   const toneColour = (tone: PriceLine["tone"]) =>
     tone === "buy"
@@ -92,13 +104,53 @@ export default function CandleChart({
           ? "var(--muted)"
           : "var(--accent)";
 
+  /**
+   * When candles can be picked, the whole chart is one keyboard control: Tab to
+   * it, then Left / Right (or Home / End) to move the pick. It is a slider so a
+   * screen reader announces the new candle each time it moves.
+   */
+  const pickable = onFocus !== undefined;
+  const last = bars.length - 1;
+  const onKeyDown = (e: KeyboardEvent<SVGSVGElement>) => {
+    if (!onFocus || last < 0) return;
+    const at = focusIndex ?? -1;
+    let next: number | null = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") next = at + 1;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowDown") next = at - 1;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = last;
+    if (next === null) return;
+    e.preventDefault();
+    onFocus(Math.min(last, Math.max(0, next)));
+  };
+  const picked = focusIndex !== undefined ? bars[focusIndex] : undefined;
+  const valueText = picked
+    ? `Candle ${focusIndex! + 1} of ${bars.length}` +
+      `${dates?.[focusIndex!] ? `, ${dates[focusIndex!]}` : ""}. ` +
+      `Opened at $${picked.o.toFixed(2)}, high $${picked.h.toFixed(2)}, ` +
+      `low $${picked.l.toFixed(2)}, closed at $${picked.c.toFixed(2)}.`
+    : "No candle picked. Press the left or right arrow key to pick one.";
+
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-surface">
       <svg
         viewBox={`0 0 ${W} ${height}`}
         width="100%"
-        role="img"
+        role={pickable ? "slider" : "img"}
         aria-label={ariaLabel ?? `Candlestick chart of ${bars.length} bars`}
+        {...(pickable
+          ? {
+              tabIndex: 0,
+              "aria-valuemin": 1,
+              "aria-valuemax": bars.length,
+              "aria-valuenow": focusIndex !== undefined ? focusIndex + 1 : undefined,
+              "aria-valuetext": valueText,
+              "aria-orientation": "horizontal" as const,
+              onKeyDown,
+              className:
+                "rounded-xl focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
+            }
+          : {})}
         style={{ display: "block", height: "auto" }}
       >
         <defs>
@@ -196,6 +248,24 @@ export default function CandleChart({
             );
           })}
         </g>
+
+        {overlay && bars.length > 1 && (
+          <polyline
+            data-overlay=""
+            aria-hidden
+            points={overlay.values
+              .slice(0, bars.length)
+              .map((v, i) => (Number.isFinite(v) ? `${geom.x(i).toFixed(1)},${geom.y(v).toFixed(1)}` : ""))
+              .filter(Boolean)
+              .join(" ")}
+            fill="none"
+            stroke="var(--accent)"
+            strokeWidth="1.75"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+            clipPath={`url(#${clipId})`}
+          />
+        )}
 
         {/* horizontal price lines */}
         {lines

@@ -167,7 +167,7 @@ export const LESSONS: Lesson[] = [
         widget: {
           id: "sizing-playground",
           caption:
-            "Move the stop close to the entry, then a long way from it. The number of shares swings enormously while the money you stand to lose does not move at all. Then read the next section, which is about exactly what you just watched.",
+            "Move the stop close to the entry, then a long way from it. The number of shares swings enormously while the money you stand to lose stays at your limit, until the stop gets so tight that the account cannot afford the shares. Then the cash decides, and the loss falls below the limit. Then read the next section, which is about exactly what you just watched.",
         },
       },
       {
@@ -186,6 +186,11 @@ export const LESSONS: Lesson[] = [
         },
       },
       {
+        paragraphs: [
+          "Look at the top row: 500 shares at $50 is $25,000 — the whole account in one stock. Any tighter stop and the formula asks for more shares than the account can pay for. At that point the cash is the limit, not the formula, and you take what the cash buys. A stop so tight that this happens is usually sitting in ordinary noise anyway.",
+        ],
+      },
+      {
         callout: {
           tone: "warn",
           text: "If the size the formula gives you is uncomfortably small, the honest conclusion is that your account is too small for that trade — not that you should risk more. Trade something with a tighter stop, or trade smaller instruments.",
@@ -194,7 +199,7 @@ export const LESSONS: Lesson[] = [
       {
         heading: "Rounding",
         paragraphs: [
-          "Round down, never up. If the formula says 237 shares, take 200. The difference in profit is trivial; the difference in the habit is not.",
+          "Round down to a whole share, never up. If the formula says 237.8 shares, take 237, not 238. The difference in profit is trivial; the difference in the habit is not.",
         ],
       },
     ],

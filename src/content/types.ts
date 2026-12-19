@@ -71,6 +71,11 @@ export interface Tool {
   compute: (values: Record<string, number>) => number;
   /** How to show the answer. */
   unit: "money" | "units" | "percent" | "ratio";
+  /**
+   * For a share count: the most the account can actually pay for. When the
+   * formula asks for more, the calculator shows this instead and says why.
+   */
+  cap?: (values: Record<string, number>) => number;
   /** A worked example, used as a preset and checked by a test. */
   example?: {
     values: Record<string, number>;

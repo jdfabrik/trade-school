@@ -42,6 +42,9 @@ const PAST: Bar[] = REGIME.bars.slice(ENTRY_INDEX - HISTORY, ENTRY_INDEX);
 
 const RISK_BUDGET = 250;
 
+/** One cut-off for "too many ordinary days reach it": the colour and the warning agree. */
+const NOISY_DAYS = HISTORY / 5;
+
 const money2 = (n: number) => `$${n.toFixed(2)}`;
 const money0 = (n: number) =>
   `${n < 0 ? "−" : ""}$${Math.round(Math.abs(n)).toLocaleString("en-US")}`;
@@ -170,7 +173,7 @@ export default function StopNoise() {
         <Stat
           label="Ordinary days that reach it"
           value={`${run.noiseDays} of ${HISTORY}`}
-          tone={run.noiseDays > HISTORY / 5 ? "sell" : undefined}
+          tone={run.noiseDays >= NOISY_DAYS ? "sell" : undefined}
         />
         <Stat label="Shares you could take" value={run.size.toLocaleString("en-US")} />
         <Stat
@@ -191,11 +194,13 @@ export default function StopNoise() {
           <strong className="tabular font-mono text-fg">{run.noiseDays}</strong> of them
           fell at least {money2(distance)} below their own opening price — on a day when
           nothing was wrong.{" "}
-          {run.noiseDays >= 12
+          {run.noiseDays >= NOISY_DAYS
             ? "A stop that close is not protecting you from being wrong. It is standing in traffic."
             : run.noiseDays === 0
               ? "Nothing in the recent past reached that far, so getting hit here would mean something genuinely changed."
-              : "That is unusual but not rare. It could happen to you in a fortnight."}
+              : run.noiseDays < HISTORY / 10
+                ? `That is not common, but it happens: about one day in every ${Math.round(HISTORY / run.noiseDays)}. Hold enough trades and it will reach you.`
+                : `That is common: about one day in every ${Math.round(HISTORY / run.noiseDays)}. It could happen to you in a fortnight.`}
         </p>
       </div>
 
@@ -220,7 +225,7 @@ export default function StopNoise() {
         ) : (
           <p>
             Stopped out on day {run.hitDay} at {money2(run.stop)}, for a loss of{" "}
-            <strong className="tabular font-mono">{money0(run.money)}</strong>. Price
+            <strong className="tabular font-mono">{money0(Math.abs(run.money))}</strong>. Price
             then carried on up to {money2(run.highWater)} and finished the stretch at{" "}
             {money2(run.finalClose)}. You were right about the direction and it made no
             difference at all.
