@@ -20,6 +20,7 @@ export default function SiteFooter() {
               <li><Link href="/journal/" className="hover:text-fg">Log a trade</Link></li>
               <li><Link href="/journal/history/" className="hover:text-fg">Your journal</Link></li>
               <li><Link href="/drills/" className="hover:text-fg">Drills</Link></li>
+              <li><Link href="/drills/replay/" className="hover:text-fg">Replay drill</Link></li>
               <li><Link href="/drills/chart/" className="hover:text-fg">Chart practice</Link></li>
             </ul>
           </div>

@@ -168,3 +168,12 @@ describe("what to work on", () => {
     expect(panel.textContent).toMatch(/stop/i);
   });
 });
+
+describe("what to work on leads somewhere", () => {
+  it("links an oversized trade's habit to the drill that practises sizing", () => {
+    seed([trade(1, { size: 1_000 }), trade(2, { size: 1_000 })]);
+    render(<JournalHistory />);
+    const link = screen.getByRole("link", { name: /practise sizing the position/i });
+    expect(link.getAttribute("href")).toMatch(/\/drills\/replay\/?$/);
+  });
+});

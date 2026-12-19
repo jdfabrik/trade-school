@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import GradeReport, { money, rValue } from "@/components/GradeReport";
 import { Callout, GradePill, Stat } from "@/components/ui";
 import { MIN_TRADES_FOR_STATS } from "@/lib/rules";
+import { SKILLS, skillForCheck } from "@/lib/skills";
 import { journalStore, rulesStore } from "@/lib/clientStore";
 import {
   averageScore,
@@ -689,6 +690,20 @@ export default function JournalHistory() {
                   </span>
                 </div>
                 <p className="mt-2 max-w-prose text-sm">{habit.advice}</p>
+                {(() => {
+                  // One link per skill: two sizing habits should not print two
+                  // identical "practise sizing" links one above the other.
+                  const skill = SKILLS.find((k) => k.id === skillForCheck(habit.id));
+                  const first = habits.findIndex((h) => skillForCheck(h.id) === skill?.id) === i;
+                  return skill && first ? (
+                    <Link
+                      href="/drills/replay/"
+                      className="mt-3 inline-block text-sm text-accent underline underline-offset-4"
+                    >
+                      Practise {skill.label.toLowerCase()} in the replay drill &rarr;
+                    </Link>
+                  ) : null;
+                })()}
               </li>
             ))}
           </ol>

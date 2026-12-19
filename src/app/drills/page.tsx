@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import DrillRunner from "./DrillRunner";
 import { Card, Narrow, PageHeader } from "@/components/ui";
+import SkillPanel from "@/components/SkillPanel";
+import { SCENARIOS } from "@/lib/scenarios";
 
 export const metadata: Metadata = {
   title: "Drills",
@@ -30,10 +32,25 @@ export default function DrillsPage() {
         <h2 className="mb-3 font-display text-lg font-semibold">
           Or practise on a chart
         </h2>
-        <Card href="/drills/chart/" title="Chart markup" meta="Drill">
-          Mark an entry, a stop and a target on a chart, size the position, and
-          have the markup graded before you see what happened next.
-        </Card>
+        <div className="grid gap-4">
+          <Card
+            href="/drills/replay/"
+            title="Replay"
+            meta={`${SCENARIOS.length} charts`}
+          >
+            Decide whether a chart holds a setup, plan the trade, then play it
+            forward a day at a time. Five skills marked separately; the result
+            never is.
+          </Card>
+          <Card href="/drills/chart/" title="Chart markup" meta="Drill">
+            Mark an entry, a stop and a target on a chart, size the position,
+            and have the markup graded before you see what happened next.
+          </Card>
+        </div>
+      </div>
+
+      <div className="mt-8">
+        <SkillPanel />
       </div>
     </Narrow>
   );

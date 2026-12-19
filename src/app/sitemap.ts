@@ -7,7 +7,7 @@ export const dynamic = "force-static";
 const base = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3100";
 
 /** Pages a trader uses every session rank above the reference material. */
-const PRIMARY = new Set(["/journal/", "/journal/history/", "/drills/", "/drills/chart/"]);
+const PRIMARY = new Set(["/journal/", "/journal/history/", "/drills/", "/drills/replay/", "/drills/chart/"]);
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const routes = [
@@ -17,6 +17,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/learn/",
     ...LESSONS.map((l) => `/learn/${l.slug}/`),
     "/drills/",
+    "/drills/replay/",
     "/drills/chart/",
     "/tools/",
     "/glossary/",

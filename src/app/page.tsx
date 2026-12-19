@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Card, GradePill, Shell } from "@/components/ui";
+import { SCENARIOS } from "@/lib/scenarios";
 import { LESSONS } from "@/content/lessons";
 import { QUESTIONS } from "@/content/questions";
 import { GLOSSARY } from "@/content/glossary";
@@ -48,6 +49,12 @@ export default function Home() {
               className="rounded-xl bg-accent px-5 py-3 font-medium text-bg transition-opacity hover:opacity-90"
             >
               Log a trade
+            </Link>
+            <Link
+              href="/drills/replay/"
+              className="rounded-xl border border-border px-5 py-3 font-medium transition-colors hover:border-accent hover:text-accent"
+            >
+              Practise on a chart replay
             </Link>
             <Link
               href="/learn/"
@@ -214,6 +221,11 @@ export default function Home() {
           What is here
         </h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Card href="/drills/replay/" title="Replay drill" meta={`${SCENARIOS.length} practice charts`}>
+            A chart stops at a decision. Say whether it is a setup, plan the
+            stop, target and size, then play it forward one day at a time. Half
+            the charts are not setups, and passing on those is the right answer.
+          </Card>
           <Card href="/learn/" title="Learn" meta={`${LESSONS.length} lessons`}>
             Risk, position size, stops, R-multiples, setups and the mistakes
             that end accounts. Plain English, with the arithmetic worked out.

@@ -14,6 +14,15 @@ import type { Block } from "@/content/types";
 import { Callout, Narrow, PageHeader, Rich } from "@/components/ui";
 import LessonWidget from "@/components/widgets/registry";
 
+
+/** Lessons whose skill the replay drill marks, and what to call it. */
+const REPLAY_SKILL: Record<string, string> = {
+  sizing: "sizing",
+  stops: "stop placement",
+  measuring: "reward against risk",
+  setups: "spotting the setup",
+};
+
 export function generateStaticParams() {
   return LESSONS.map((l) => ({ slug: l.slug }));
 }
@@ -288,6 +297,14 @@ export default async function LessonPage({
           >
             Drill this lesson
           </Link>
+          {REPLAY_SKILL[lesson.topic] && (
+            <Link
+              href="/drills/replay/"
+              className="mt-4 ml-2 inline-block rounded-xl border border-border px-4 py-2.5 text-sm font-medium transition-colors hover:border-accent hover:text-accent"
+            >
+              Practise {REPLAY_SKILL[lesson.topic]} on a chart replay
+            </Link>
+          )}
         </div>
       )}
 
