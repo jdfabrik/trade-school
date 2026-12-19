@@ -19,7 +19,7 @@ import {
   breakevenWinRate,
   positionSize,
 } from "./trade";
-import { gradeTrade, letterFor } from "./grade";
+import { gradeTrade, letterFor, averageScore } from "./grade";
 import type { Trade } from "./trade";
 
 /** A clean, by-the-book long. Risks 1% with a 3:1 target and hits it. */
@@ -299,5 +299,135 @@ describe("the size the grade quotes back is the one the rule allows", () => {
     );
     const check = g.checks.find((c) => c.id === "size-matches-stop")!;
     expect(check.detail).toContain("allows 1,250");
+  });
+});
+
+describe("the average grade respects the same hard caps as each trade", () => {
+  /*
+   * The bug: the average was taken over raw scores, so a trade held to a C by a
+   * hard rule still pulled the journal's average up to a B.
+   */
+  const lateStop = goodTrade({
+    accountSize: 25_000,
+    direction: "long",
+    size: 100,
+    entry: 100,
+    stop: 99,
+    target: 102,
+    exit: 102,
+    stopPlannedBeforeEntry: false,
+  });
+
+  it("a journal holding only a capped C trade averages a C, not a B", () => {
+    const g = gradeTrade(lateStop);
+    expect(g.letter).toBe("C");
+    expect(g.score).toBeCloseTo(18 / 21, 6); // 85.71%, a B before the cap
+    const avg = averageScore([g]);
+    expect(letterFor(avg)).toBe(g.letter);
+    expect(Math.round(avg * 100)).toBeLessThan(80); // the % shown beside it agrees
+  });
+
+  it("never lets a capped trade count for more than its capped letter", () => {
+    const capped = [
+      // over the 1% limit (1.2%), an A on points, held to a B
+      gradeTrade(goodTrade({ entry: 100, stop: 95, target: 115, exit: 115, size: 60 })),
+      // target on the wrong side of the entry, held to a C
+      gradeTrade(goodTrade({ target: 98, exit: 98 })),
+      // $30,000 of stock on a $25,000 account, held to a D
+      gradeTrade(goodTrade({ stop: 99.99, target: 100.03, exit: 100.03, size: 300 })),
+      gradeTrade(lateStop),
+    ];
+    for (const g of capped) {
+      expect(g.cappedBy).not.toBeNull();
+      expect(letterFor(g.score)).not.toBe(g.letter); // the cap really did bite
+      expect(letterFor(averageScore([g]))).toBe(g.letter);
+    }
+  });
+
+  it("leaves uncapped trades at their own score", () => {
+    const clean = gradeTrade(goodTrade());
+    const noShot = gradeTrade(goodTrade({ screenshotId: undefined }));
+    expect(averageScore([clean, noShot])).toBeCloseTo((clean.score + noShot.score) / 2, 10);
+    expect(averageScore([])).toBeNaN();
+  });
+});
+
+describe("fees change the money result, never the process grade", () => {
+  it("reports the result after costs and grades the process the same", () => {
+    const gross = gradeTrade(goodTrade({ exit: 100.02 })); // +$5 before costs
+    const net = gradeTrade(goodTrade({ exit: 100.02, fees: 8 }));
+    expect(gross.pnl).toBeCloseTo(5, 6);
+    expect(net.pnl).toBeCloseTo(-3, 6);
+    expect(net.profitable).toBe(false);
+    expect(net.score).toBe(gross.score);
+    expect(net.letter).toBe(gross.letter);
+    expect(net.cappedBy).toBe(gross.cappedBy);
+    expect(net.checks).toEqual(gross.checks);
+  });
+});
+
+describe("the grade is not earned on answers that were never given", () => {
+  it("'Something else' is not a named setup", () => {
+    const g = gradeTrade(goodTrade({ setup: "Something else" }));
+    expect(g.checks.find((c) => c.id === "setup-named")!.passed).toBe(false);
+    // the trader's own name for it does count
+    const named = gradeTrade(goodTrade({ setup: "Gap fill" }));
+    expect(named.checks.find((c) => c.id === "setup-named")!.passed).toBe(true);
+  });
+
+  it("a nonsense trade count is never 'taken calmly'", () => {
+    for (const tradesToday of [-3, 0, 2.5, NaN]) {
+      const c = gradeTrade(goodTrade({ tradesToday })).checks.find((x) => x.id === "composure")!;
+      expect(c.passed, String(tradesToday)).toBe(false);
+      expect(c.detail, String(tradesToday)).not.toMatch(/calmly/i);
+    }
+    const negMinutes = gradeTrade(goodTrade({ minutesSincePriorLoss: -4 }));
+    expect(negMinutes.checks.find((x) => x.id === "composure")!.passed).toBe(false);
+  });
+});
+
+describe("a stored trade with impossible numbers is not graded as if they were real", () => {
+  /*
+   * The bug: the form refuses these numbers, but a trade already stored with
+   * them (from before the check existed) graded an A and read "Stop at −$1.00".
+   */
+  const impossible = goodTrade({
+    entry: 1,
+    stop: -1,
+    target: 5,
+    size: 100,
+    accountSize: 25_000,
+    exit: null,
+    exitReason: "open",
+  });
+
+  it("is held to an F, and the reason names the bad field", () => {
+    const g = gradeTrade(impossible);
+    expect(g.letter).toBe("F");
+    expect(g.cappedBy).toMatch(/a stop price has to be more than zero/i);
+  });
+
+  it("does not quote the negative stop back as if it were a real stop", () => {
+    const g = gradeTrade(impossible);
+    const stop = g.checks.find((c) => c.id === "stop-set")!;
+    expect(stop.passed).toBe(false);
+    expect(stop.detail).not.toMatch(/Stop at −\$1\.00/);
+  });
+
+  it("names the cap even when the checklist alone would already give an F", () => {
+    const g = gradeTrade(
+      goodTrade({ size: -5, setup: "", planNote: "", screenshotId: undefined, target: null }),
+    );
+    expect(g.letter).toBe("F");
+    expect(g.cappedBy).toMatch(/number of shares has to be more than zero/i);
+  });
+});
+
+describe("Astra round 6: a stored trade with a number missing altogether", () => {
+  it("grades F with the reason instead of crashing", () => {
+    const broken = { ...goodTrade(), size: null } as unknown as Trade;
+    const g = gradeTrade(broken);
+    expect(g.letter).toBe("F");
+    expect(g.cappedBy).toMatch(/shares/i);
   });
 });

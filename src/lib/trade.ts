@@ -56,6 +56,12 @@ export interface Trade {
   screenshotId?: string;
   /** Free-text review written after the fact. */
   reviewNote?: string;
+  /**
+   * Total trading costs for the round trip (commissions and fees), in account
+   * currency. Undefined on trades logged before costs were asked for: their P&L
+   * is gross and must be labelled so.
+   */
+  fees?: number;
 }
 
 const sign = (d: Direction) => (d === "long" ? 1 : -1);
@@ -140,6 +146,22 @@ export function profitLoss(
   return (trade.exit - trade.entry) * sign(trade.direction) * trade.size;
 }
 
+/**
+ * Profit or loss after costs. NaN when there is no exit. When the trade has no
+ * recorded costs this equals the gross figure; use `hasCosts` to say which.
+ */
+export function netPnl(
+  trade: Pick<Trade, "entry" | "exit" | "size" | "direction" | "fees">,
+): number {
+  const gross = profitLoss(trade);
+  if (!Number.isFinite(gross)) return NaN;
+  return gross - (trade.fees !== undefined && Number.isFinite(trade.fees) ? trade.fees : 0);
+}
+
+/** Whether a trade recorded its costs, so its P&L can be called net. */
+export const hasCosts = (trade: Pick<Trade, "fees">): boolean =>
+  trade.fees !== undefined && Number.isFinite(trade.fees);
+
 /** Result in R. Hitting a 3:1 target is +3R; getting stopped out is −1R. */
 export function realisedR(
   trade: Pick<Trade, "entry" | "exit" | "stop" | "size" | "direction">,
@@ -149,6 +171,105 @@ export function realisedR(
   const pnl = profitLoss(trade);
   if (!Number.isFinite(pnl)) return NaN;
   return pnl / risked;
+}
+
+/**
+ * Result in R after recorded costs: net profit or loss divided by what was
+ * risked. This is the R the journal shows and adds up.
+ *
+ * Gross R ignored fees, so getting out a cent above entry on 100 shares with $2
+ * of costs read +0.01R — a "win" on a trade that lost a dollar. When the trade
+ * recorded no costs this equals `realisedR`, and callers label it "before
+ * costs" just as they do the dollar figure.
+ */
+export function netR(
+  trade: Pick<Trade, "entry" | "exit" | "stop" | "size" | "direction" | "fees">,
+): number {
+  const risked = riskAmount(trade);
+  if (!Number.isFinite(risked) || risked === 0) return NaN;
+  const pnl = netPnl(trade);
+  if (!Number.isFinite(pnl)) return NaN;
+  return pnl / risked;
+}
+
+/** The numbers on a trade that a trader types, any of which can be nonsense. */
+export interface NumberInputs {
+  entry?: number | null;
+  stop?: number | null;
+  target?: number | null;
+  exit?: number | null;
+  size?: number | null;
+  accountSize?: number | null;
+  fees?: number | null;
+  tradesToday?: number | null;
+  minutesSincePriorLoss?: number | null;
+}
+export type NumberField = keyof NumberInputs;
+
+/** What each field must be, in the words shown beside it. */
+export const NUMBER_RULES: Record<NumberField, string> = {
+  entry: "The entry price has to be more than zero.",
+  stop: "A stop price has to be more than zero.",
+  target: "A target price has to be more than zero.",
+  exit: "An exit price has to be more than zero.",
+  size: "The number of shares has to be more than zero.",
+  accountSize: "The account size has to be more than zero.",
+  fees: "Fees can't be negative. Enter the total you paid, like 2.50, or leave it blank.",
+  tradesToday: "Enter a whole number, 1 or more: 1 if this was your first trade of the day.",
+  minutesSincePriorLoss: "Minutes can't be negative. Enter 0 or more.",
+};
+
+/**
+ * Which of the given numbers cannot be real, each with a plain message.
+ *
+ * Prices, sizes and the account must be above zero; fees and minutes can be
+ * zero but not negative; a trade count is a whole number from 1. A field that
+ * is missing (null or undefined) is not judged here — whether it was required
+ * is the caller's question. Without this a long with entry 1, stop −1 and
+ * target 5 graded an A, and "trade −3 of the day" was "taken calmly".
+ */
+export function numberProblems(
+  values: NumberInputs,
+): Partial<Record<NumberField, string>> {
+  const out: Partial<Record<NumberField, string>> = {};
+  const positive: NumberField[] = ["entry", "stop", "target", "exit", "size", "accountSize"];
+  const nonNegative: NumberField[] = ["fees", "minutesSincePriorLoss"];
+  for (const key of Object.keys(values) as NumberField[]) {
+    const v = values[key];
+    if (v === null || v === undefined) continue;
+    const ok = !Number.isFinite(v)
+      ? false
+      : positive.includes(key)
+        ? v > 0
+        : nonNegative.includes(key)
+          ? v >= 0
+          : Number.isInteger(v) && v >= 1; // tradesToday
+    if (!ok) out[key] = NUMBER_RULES[key];
+  }
+  return out;
+}
+
+/**
+ * `numberProblems` for every number a stored trade carries. The form refuses
+ * these, but a trade saved before it did can still hold a stop of −1.
+ */
+export function tradeNumberProblems(trade: Trade): Partial<Record<NumberField, string>> {
+  // These three every trade must have; a stored one can still lack them.
+  const missing: Partial<Record<NumberField, string>> = {};
+  for (const key of ["entry", "size", "accountSize"] as const) {
+    if (typeof trade[key] !== "number") missing[key] = NUMBER_RULES[key];
+  }
+  return { ...missing, ...numberProblems({
+    entry: trade.entry,
+    stop: trade.stop,
+    target: trade.target,
+    exit: trade.exit,
+    size: trade.size,
+    accountSize: trade.accountSize,
+    fees: trade.fees,
+    tradesToday: trade.tradesToday,
+    minutesSincePriorLoss: trade.minutesSincePriorLoss,
+  }) };
 }
 
 /**

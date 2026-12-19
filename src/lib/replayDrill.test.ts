@@ -171,10 +171,19 @@ describe("a plan worked out from the screen, to the cent", () => {
     it(`${s.id}: the sizing sum it prints adds up`, () => {
       const { marks } = scoreRound(s, { action: long ? "long" : "short", stop: shown(stop), target, shares });
       const detail = marks.find((m) => m.skill === "sizing")!.detail;
-      const m = detail.match(/\$([\d,]+) of risk ÷ \$([\d.]+) a share = ([\d,]+) shares/);
-      if (!m) return; // the cash-limited sentence; checked elsewhere
-      const [budget, perShare, n] = [m[1], m[2], m[3]].map((x) => Number(x.replace(/,/g, "")));
-      expect(n).toBe(Math.floor(budget / perShare + 1e-9));
+      const num = (x: string) => Number(x.replace(/,/g, ""));
+      // One of the two sentences must be there; it used to return early, with
+      // no assertion at all, whenever the risk sentence did not match.
+      const byRisk = detail.match(/\$([\d,]+) of risk ÷ \$([\d.]+) a share = ([\d,]+) shares/);
+      const byCash = detail.match(/\$([\d,]+) only buys ([\d,]+) at \$([\d,.]+)\./);
+      expect(byRisk ?? byCash, detail).not.toBeNull();
+      if (byRisk) {
+        const [budget, perShare, n] = [byRisk[1], byRisk[2], byRisk[3]].map(num);
+        expect(n).toBe(Math.floor(budget / perShare + 1e-9));
+      } else {
+        const [account, n, price] = [byCash![1], byCash![2], byCash![3]].map(num);
+        expect(n).toBe(Math.floor(account / price + 1e-9));
+      }
     });
   }
 });

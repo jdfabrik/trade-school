@@ -16,12 +16,15 @@ import {
   riskPerUnit,
   riskPercent,
   plannedRR,
-  profitLoss,
+  netPnl,
   positionSize,
   wholeShares,
   stopIsOnTheRightSide,
   targetIsOnTheRightSide,
   notional,
+  numberProblems,
+  tradeNumberProblems,
+  type NumberField,
   type Trade,
 } from "./trade";
 import { DEFAULT_RULES, type TradingRules } from "./rules";
@@ -54,7 +57,10 @@ export interface Grade {
    * decides whether the account survives.
    */
   cappedBy: string | null;
-  /** Reported alongside the grade, never folded into it. */
+  /**
+   * Reported alongside the grade, never folded into it. After fees and
+   * commissions when the trade recorded them, before costs when it did not.
+   */
   profitable: boolean | null;
   pnl: number;
   headline: string;
@@ -87,6 +93,19 @@ export function letterFor(score: number): Letter {
   return "F";
 }
 
+/** Why a grade is refused, per field, in words that fit "capped because …". */
+const IMPOSSIBLE: Record<NumberField, string> = {
+  entry: "the entry price has to be more than zero",
+  stop: "a stop price has to be more than zero",
+  target: "a target price has to be more than zero",
+  exit: "an exit price has to be more than zero",
+  size: "the number of shares has to be more than zero",
+  accountSize: "the account size has to be more than zero",
+  fees: "fees can't be negative",
+  tradesToday: "the trade number for the day has to be a whole number, 1 or more",
+  minutesSincePriorLoss: "minutes since a loss can't be negative",
+};
+
 export function gradeTrade(
   trade: Trade,
   rules: TradingRules = DEFAULT_RULES,
@@ -94,15 +113,23 @@ export function gradeTrade(
   const { maxRiskPct, minRR } = rules;
   const checks: Check[] = [];
 
+  // Numbers that cannot be real (a stop at −1, a size of 0). The form refuses
+  // them, but a trade stored before it did once graded an A off them.
+  const impossible = Object.keys(tradeNumberProblems(trade)) as NumberField[];
+  const priceImpossible = impossible.includes("entry") || impossible.includes("stop");
+
   const perUnit = riskPerUnit(trade);
-  const hasStop = Number.isFinite(perUnit);
+  // a "stop" measured from a price below zero defines no real risk
+  const hasStop = Number.isFinite(perUnit) && !priceImpossible;
   const stopWrongSide = trade.stop !== null && !stopIsOnTheRightSide(trade);
   // Absent on trades logged before the question existed; absence is not an
   // admission, so those are not marked down retroactively.
   const plannedBefore = trade.stopPlannedBeforeEntry !== false;
   const riskPct = riskPercent(trade);
   const rr = plannedRR(trade);
-  const pnl = profitLoss(trade);
+  // Net of any recorded costs. Only the money result uses it; no check below
+  // reads it, so entering fees can never move the process grade.
+  const pnl = netPnl(trade);
 
   /* 1. A stop, decided before entry. Everything else depends on this. */
   checks.push({
@@ -113,6 +140,8 @@ export function gradeTrade(
     passed: hasStop && plannedBefore,
     detail: hasStop && !plannedBefore
       ? `The stop was added after entering, not decided beforehand. Worked out once the trade is on, it is a reaction to where price already went.`
+      : priceImpossible && trade.stop !== null
+      ? "The entry or stop recorded for this trade is not a real price (prices have to be more than zero), so it defines no risk. Fix the numbers in your journal."
       : hasStop
       ? `Stop at ${money(trade.stop as number)}, ${money(perUnit)} per share from entry.`
       : stopWrongSide
@@ -157,7 +186,9 @@ export function gradeTrade(
     weight: 2,
     score: Number.isFinite(sizeRatio) ? clamp01(1 - Math.max(0, sizeRatio - 1.25) / 2) : 0,
     passed: sizeOk,
-    detail: Number.isFinite(intended)
+    detail: typeof trade.size !== "number"
+      ? "No position size is recorded on this trade."
+      : Number.isFinite(intended)
       ? `Took ${trade.size.toLocaleString("en-US")} units. Risking ${threshold(maxRiskPct)}% with this stop allows ${wholeShares(intended).toLocaleString("en-US")}.`
       : "Cannot check the size without a stop.",
     advice:
@@ -184,8 +215,10 @@ export function gradeTrade(
     advice: `Know what you stand to make before you risk anything. At your ${threshold(minRR)}:1 threshold you need to be right about ${Math.round((1 / (1 + minRR)) * 100)}% of the time to break even. The lower the reward, the more often you have to be right.`,
   });
 
-  /* 5. A named setup — you knew what you were trading. */
-  const setupNamed = trade.setup.trim().length >= 3;
+  /* 5. A named setup — you knew what you were trading. "Something else" is
+     the menu option, not a name: it once earned full credit with nothing named. */
+  const setupText = trade.setup.trim();
+  const setupNamed = setupText.length >= 3 && setupText.toLowerCase() !== "something else";
   checks.push({
     id: "setup-named",
     label: "Setup named before entry",
@@ -231,26 +264,35 @@ export function gradeTrade(
       "Moving a stop away from price converts a planned small loss into an unplanned large one. It is the single most common way a new trader turns a bad day into a bad quarter. Move stops toward profit only.",
   });
 
-  /* 8. Composure — overtrading and revenge trading. */
+  /* 8. Composure — overtrading and revenge trading. A count or a time that
+     cannot be real (trade −3 of the day, −4 minutes) proves nothing, so it
+     earns nothing: it once read "taken calmly". */
+  const dayProblems = numberProblems({
+    tradesToday: trade.tradesToday,
+    minutesSincePriorLoss: trade.minutesSincePriorLoss,
+  });
+  const dayValid = Object.keys(dayProblems).length === 0 && trade.tradesToday != null;
   const revenge =
-    trade.minutesSincePriorLoss !== null && trade.minutesSincePriorLoss < 5;
-  const overtrading = trade.tradesToday > 8;
-  const composed = !revenge && !overtrading;
+    dayValid && trade.minutesSincePriorLoss !== null && trade.minutesSincePriorLoss < 5;
+  const overtrading = dayValid && trade.tradesToday > 8;
+  const composed = dayValid && !revenge && !overtrading;
   checks.push({
     id: "composure",
     label: "Not revenge trading or overtrading",
     weight: 2,
-    score: composed ? 1 : revenge && overtrading ? 0 : 0.4,
+    score: !dayValid ? 0 : composed ? 1 : revenge && overtrading ? 0 : 0.4,
     passed: composed,
-    detail: [
-      revenge
-        ? `Taken ${trade.minutesSincePriorLoss} minute${trade.minutesSincePriorLoss === 1 ? "" : "s"} after a loss.`
-        : null,
-      overtrading ? `Trade number ${trade.tradesToday} of the day.` : null,
-      composed ? `Trade ${trade.tradesToday} of the day, taken calmly.` : null,
-    ]
-      .filter(Boolean)
-      .join(" "),
+    detail: !dayValid
+      ? "The trade number or minutes since a loss recorded for this trade are not real numbers, so composure could not be checked. Fix them in the journal."
+      : [
+          revenge
+            ? `Taken ${trade.minutesSincePriorLoss} minute${trade.minutesSincePriorLoss === 1 ? "" : "s"} after a loss.`
+            : null,
+          overtrading ? `Trade number ${trade.tradesToday} of the day.` : null,
+          composed ? `Trade ${trade.tradesToday} of the day, taken calmly.` : null,
+        ]
+          .filter(Boolean)
+          .join(" "),
     advice:
       "After a loss, stand up and let five minutes pass before you look for the next trade. Set a hard cap on the number of trades before the session starts, so boredom cannot add to it later.",
   });
@@ -349,6 +391,13 @@ export function gradeTrade(
   }
   if (letter === earned) cappedBy = null;
 
+  // Impossible numbers refuse the grade outright, and always say why — even
+  // when the checklist alone would already have come out an F.
+  if (impossible.length > 0) {
+    letter = "F";
+    cappedBy = `these numbers cannot be real: ${impossible.map((k) => IMPOSSIBLE[k]).join("; ")}`;
+  }
+
   return {
     checks,
     failed,
@@ -396,10 +445,38 @@ function headlineFor(
   return "Bad trade, bad result. The loss is the cheap part; the habit is what costs you.";
 }
 
-/** Average grade score across many trades, for the progress page. */
+/**
+ * The highest score each letter can stand for, as a whole percent, so that
+ * `letterFor` and a rounded percentage both agree with the letter.
+ */
+const BEST_SCORE_FOR: Record<Letter, number> = {
+  A: 1,
+  B: 0.89,
+  C: 0.79,
+  D: 0.69,
+  F: 0.59,
+};
+
+/**
+ * The score a trade counts for once its hard caps are applied. A trade held to
+ * a C by a hard rule counts as no better than a C, however many points the rest
+ * of the checklist earned; an uncapped trade counts at its own score.
+ */
+export function cappedScore(grade: Grade): number {
+  if (grade.cappedBy === null) return grade.score;
+  return Math.min(grade.score, BEST_SCORE_FOR[grade.letter]);
+}
+
+/**
+ * Average grade score across many trades, for the progress page.
+ *
+ * Averages the CAPPED scores. Averaging the raw ones let a trade the grader
+ * held to a C still pull the journal's average up to a B, so the summary
+ * quietly undid the rule each trade card had just explained.
+ */
 export function averageScore(grades: Grade[]): number {
   if (grades.length === 0) return NaN;
-  return grades.reduce((n, g) => n + g.score, 0) / grades.length;
+  return grades.reduce((n, g) => n + cappedScore(g), 0) / grades.length;
 }
 
 /** Which rubric items you fail most often — the thing to work on next. */

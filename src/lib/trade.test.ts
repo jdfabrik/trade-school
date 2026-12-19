@@ -46,3 +46,67 @@ describe("the size the site suggests is one the cash can buy", () => {
     expect(r.limitedByCash).toBe(false);
   });
 });
+
+describe("net P&L", () => {
+  it("subtracts recorded costs from the gross result", async () => {
+    const { netPnl, hasCosts } = await import("./trade");
+    const t = { entry: 50, exit: 51, size: 100, direction: "long" as const, fees: 2.5 };
+    expect(netPnl(t)).toBeCloseTo(97.5, 10);
+    expect(hasCosts(t)).toBe(true);
+    expect(netPnl({ ...t, fees: undefined })).toBeCloseTo(100, 10);
+    expect(hasCosts({ fees: undefined })).toBe(false);
+    expect(netPnl({ ...t, exit: null })).toBeNaN();
+  });
+});
+
+describe("R after costs", () => {
+  /*
+   * The bug: R ignored fees. Entry 100, out at 100.01, stop 99, 100 shares and
+   * $2 of costs is a $1 loss, but it was reported as +0.01R — a win in R terms
+   * on a trade that lost money.
+   */
+  it("measures the result after recorded costs", async () => {
+    const { netR } = await import("./trade");
+    const t = {
+      entry: 100, exit: 100.01, stop: 99, size: 100, direction: "long" as const, fees: 2,
+    };
+    expect(netR(t)).toBeCloseTo(-0.01, 10);
+    expect(netR(t)).toBeLessThan(0);
+  });
+
+  it("equals the gross R when no costs were recorded, and has no R without a stop", async () => {
+    const { netR, realisedR } = await import("./trade");
+    const t = { entry: 100, exit: 103, stop: 99, size: 250, direction: "long" as const };
+    expect(netR(t)).toBeCloseTo(realisedR(t), 10);
+    expect(netR({ ...t, stop: null })).toBeNaN();
+    expect(netR({ ...t, exit: null })).toBeNaN();
+  });
+});
+
+describe("numbers that cannot be real are named, not graded", () => {
+  it("names a price at or below zero, a size of zero, and negative fees", async () => {
+    const { numberProblems } = await import("./trade");
+    const p = numberProblems({ entry: 1, stop: -1, target: 5, size: 0, fees: -2, exit: 0 });
+    expect(p.stop).toMatch(/more than zero/i);
+    expect(p.size).toMatch(/more than zero/i);
+    expect(p.exit).toMatch(/more than zero/i);
+    expect(p.fees).toMatch(/negative/i);
+    expect(p.entry).toBeUndefined();
+    expect(p.target).toBeUndefined();
+  });
+
+  it("wants a whole trade count of 1 or more, and minutes of 0 or more", async () => {
+    const { numberProblems } = await import("./trade");
+    expect(numberProblems({ tradesToday: -3 }).tradesToday).toMatch(/whole number/i);
+    expect(numberProblems({ tradesToday: 0 }).tradesToday).toMatch(/whole number/i);
+    expect(numberProblems({ tradesToday: 2.5 }).tradesToday).toMatch(/whole number/i);
+    expect(numberProblems({ tradesToday: 1 }).tradesToday).toBeUndefined();
+    expect(numberProblems({ minutesSincePriorLoss: -1 }).minutesSincePriorLoss).toMatch(/negative/i);
+    expect(numberProblems({ minutesSincePriorLoss: 0 }).minutesSincePriorLoss).toBeUndefined();
+  });
+
+  it("does not complain about what was not given", async () => {
+    const { numberProblems } = await import("./trade");
+    expect(numberProblems({ stop: null, target: null, exit: null, fees: null })).toEqual({});
+  });
+});

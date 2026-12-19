@@ -1,4 +1,4 @@
-import type { Grade } from "@/lib/grade";
+import { cappedScore, type Grade } from "@/lib/grade";
 import { GradePill } from "@/components/ui";
 
 /**
@@ -53,6 +53,10 @@ export default function GradeReport({
   const good = grade.letter === "A" || grade.letter === "B";
   const open = grade.profitable === null;
   const contrast = !open && good !== grade.profitable;
+  const clean = grade.failed.length === 0;
+  // The score the trade counts for in the journal. Printing the uncapped one
+  // put "86%" beside a C, and the journal then averaged the same trade at 79%.
+  const shownPct = Math.round(cappedScore(grade) * 100);
 
   return (
     <div className="space-y-4">
@@ -60,7 +64,7 @@ export default function GradeReport({
         <GradePill letter={grade.letter} size="lg" />
         <div className="min-w-0">
           <p className="font-mono text-[11px] uppercase tracking-widest text-muted">
-            {title} · {Math.round(grade.score * 100)}%
+            {title} · {shownPct}%{grade.cappedBy ? " · capped" : ""}
           </p>
           <p className="mt-1 font-display text-lg font-semibold leading-snug">
             {grade.headline}
@@ -72,9 +76,9 @@ export default function GradeReport({
           </p>
           {grade.cappedBy && (
             <p className="mt-2 rounded-lg border border-warn/40 bg-warn-soft px-3 py-2 text-sm text-warn">
-              Held to a {grade.letter} because {grade.cappedBy}. Some rules are not
-              deductions you can make up elsewhere — the rest of the checklist
-              cannot carry a trade that broke one of them.
+              Held to a {grade.letter} ({shownPct}%), capped because {grade.cappedBy}.
+              Some rules are not deductions you can make up elsewhere — the rest of
+              the checklist cannot carry a trade that broke one of them.
             </p>
           )}
         </div>
@@ -102,7 +106,9 @@ export default function GradeReport({
           <p className="mt-2 border-t border-border pt-2 text-sm">
             {grade.profitable
               ? "You broke your own rules and got paid for it. That is the outcome to be most careful with: it rewards a habit that will not keep paying, and it feels like skill while it does."
-              : "You did the job properly and still lost. There is nothing here to fix. A method that works still loses often, and losing trades taken correctly are the cost of the ones that pay."}
+              : clean
+                ? "You did the job properly and still lost. There is nothing here to fix. A method that works still loses often, and losing trades taken correctly are the cost of the ones that pay."
+                : "Mostly done properly, and it still lost. The loss itself is not the problem — a method that works still loses often. The failed checks below are what to fix."}
           </p>
         )}
       </div>

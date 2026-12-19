@@ -114,7 +114,7 @@ describe("imported files are treated as untrusted", () => {
   });
 
   it("handles an empty file without throwing", () => {
-    expect(fromCsv("")).toEqual({ trades: [], errors: expect.any(Array) });
+    expect(fromCsv("")).toEqual({ trades: [], errors: expect.any(Array), columns: [] });
     expect(() => fromCsv("   \n  ")).not.toThrow();
   });
 
@@ -146,5 +146,38 @@ describe("imported files are treated as untrusted", () => {
     const { trades, errors } = fromCsv(toCsv([trade()]) + "\n");
     expect(trades).toHaveLength(1);
     expect(errors).toEqual([]);
+  });
+});
+
+describe("rows with numbers that cannot be real are rejected, with the reason", () => {
+  const header = toCsv([]);
+  const row = (over: Partial<Trade>) => toCsv([trade({ id: "bad", ...over })]).split("\n")[1];
+
+  for (const [name, over, reason] of [
+    ["a stop below zero", { stop: -1 }, /stop/i],
+    ["an entry of zero", { entry: 0 }, /entry/i],
+    ["a size of zero", { size: 0 }, /shares|size/i],
+    ["a negative target", { target: -5 }, /target/i],
+    ["a negative exit", { exit: -2 }, /exit/i],
+    ["an account of zero", { accountSize: 0 }, /account/i],
+    ["a negative trade count", { tradesToday: -3 }, /trades that day|whole number/i],
+    ["a fractional trade count", { tradesToday: 2.5 }, /trades that day|whole number/i],
+    ["negative minutes", { minutesSincePriorLoss: -4 }, /minutes/i],
+    ["negative costs", { fees: -1000 }, /costs/i],
+  ] as [string, Partial<Trade>, RegExp][]) {
+    it(`rejects ${name}`, () => {
+      const { trades, errors } = fromCsv([header, row(over)].join("\n"));
+      expect(trades).toHaveLength(0);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatch(/row 2/i);
+      expect(errors[0]).toMatch(reason);
+    });
+  }
+
+  it("Costs=-1000 cannot manufacture a profit", () => {
+    const csv = ["id,Symbol,Entry,Stop,Size,Exit,Costs", "c1,ABC,100,99,100,99,-1000"].join("\n");
+    const { trades, errors } = fromCsv(csv);
+    expect(trades).toHaveLength(0);
+    expect(errors[0]).toMatch(/costs/i);
   });
 });

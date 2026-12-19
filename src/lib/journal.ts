@@ -5,7 +5,7 @@
  * windows and where site data is blocked. Someone with storage disabled can
  * still log a trade and read the grade — they just will not get a history.
  */
-import type { Trade } from "./trade";
+import { numberProblems, tradeNumberProblems, type NumberField, type Trade } from "./trade";
 
 const KEY = "ts:journal:v1";
 
@@ -20,11 +20,27 @@ export function loadTrades(): Trade[] {
   }
 }
 
+/**
+ * Thrown when the browser refuses to store the journal (full, private window,
+ * site data blocked). Callers must show `message` instead of a "Saved" notice.
+ */
+export class StorageBlockedError extends Error {
+  constructor() {
+    super(
+      "Could not save — this browser is blocking storage (it may be full, or you may be in a private window). Nothing was stored. Export your journal or free up space, then try again.",
+    );
+    this.name = "StorageBlockedError";
+  }
+}
+
 function persist(trades: Trade[]): void {
+  // No browser at all (server render, tests in Node): nothing to save to, and
+  // nobody is being told it was saved.
+  if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(KEY, JSON.stringify(trades));
   } catch {
-    /* quota or private mode — the current grade still shows */
+    throw new StorageBlockedError();
   }
 }
 
@@ -113,6 +129,8 @@ const CSV_COLUMNS: { key: keyof Trade; heading: string }[] = [
   { key: "tradesToday", heading: "Trades that day" },
   { key: "minutesSincePriorLoss", heading: "Minutes since the last loss" },
   { key: "stopPlannedBeforeEntry", heading: "Stop planned before entry" },
+  { key: "fees", heading: "Costs" },
+  { key: "reviewNote", heading: "Review note" },
 ];
 
 export function toCsv(trades: Trade[]): string {
@@ -211,6 +229,12 @@ export interface ImportResult {
   trades: Trade[];
   /** One plain-English line per row that could not be used. */
   errors: string[];
+  /**
+   * The journal columns the file actually had. Pass to `mergeTrades`: a column
+   * the file has is authoritative (a blank cell clears the stored value); one
+   * it lacks, as in an older export, leaves the stored value alone.
+   */
+  columns: (keyof Trade)[];
 }
 
 /**
@@ -218,16 +242,16 @@ export interface ImportResult {
  *
  * Treats the file as untrusted: a row that cannot be understood is reported and
  * skipped rather than imported as something half-formed, and the good rows still
- * come through. Screenshot references are dropped deliberately — the images live
- * in this browser's storage and are not in the file, so keeping the id would
- * leave a trade pointing at a picture that does not exist.
+ * come through. Screenshot references are not in the file (the images live in
+ * this browser's storage); `mergeTrades` keeps the existing link when it replaces
+ * a trade this browser already has.
  */
 export function fromCsv(text: string): ImportResult {
   const errors: string[] = [];
   const rows = parseRows(text ?? "");
 
   if (rows.length === 0) {
-    return { trades: [], errors: ["That file is empty."] };
+    return { trades: [], errors: ["That file is empty."], columns: [] };
   }
 
   const header = rows[0].map((h) => h.trim());
@@ -250,10 +274,15 @@ export function fromCsv(text: string): ImportResult {
       errors: [
         "This does not look like a trade journal file. It needs at least a symbol and an entry column — export one from this page to see the format.",
       ],
+      columns: [],
     };
   }
+  const columns = CSV_COLUMNS.map((c) => c.key).filter((k) => index.has(k));
+  const headingOf = (k: keyof Trade) => CSV_COLUMNS.find((c) => c.key === k)?.heading ?? k;
 
   const cell = (row: string[], name: string) => (row[index.get(name) ?? -1] ?? "").trim();
+  // free text keeps its own spacing and line breaks
+  const raw = (row: string[], name: string) => row[index.get(name) ?? -1] ?? "";
   const trades: Trade[] = [];
 
   for (let r = 1; r < rows.length; r += 1) {
@@ -290,8 +319,48 @@ export function fromCsv(text: string): ImportResult {
 
     const direction = cell(row, "direction").toLowerCase();
     const exitReason = cell(row, "exitReason").toLowerCase();
+    const fees = optionalNumber(cell(row, "fees"));
+    if (fees === undefined) {
+      errors.push(`Row ${line}: the costs "${cell(row, "fees")}" are not a number.`);
+      continue;
+    }
     const minutes = optionalNumber(cell(row, "minutesSincePriorLoss"));
-    const tradesToday = Number(cell(row, "tradesToday"));
+    if (minutes === undefined) {
+      errors.push(
+        `Row ${line}: the minutes since the last loss "${cell(row, "minutesSincePriorLoss")}" are not a number.`,
+      );
+      continue;
+    }
+    // A file without the column says nothing about it; a file with it must
+    // give a real count — a blank or "−3" is not one.
+    const tradesToday = index.has("tradesToday")
+      ? cell(row, "tradesToday") === ""
+        ? NaN
+        : Number(cell(row, "tradesToday"))
+      : base.tradesToday;
+
+    // Numbers that parse but cannot be real: a stop at −1, a size of 0, costs
+    // of −1000 (which would add $1,000 of made-up profit). The row is refused
+    // with the reason rather than imported and graded.
+    // Only what the file gave: a column it does not have says nothing, and an
+    // update of a stored trade keeps that field (mergeTrades). A new trade
+    // missing something it needs is refused there instead.
+    const given = {
+      entry, stop, target, exit, size, accountSize: account, fees, tradesToday,
+      minutesSincePriorLoss: minutes,
+    };
+    const problems = numberProblems(
+      Object.fromEntries(
+        Object.entries(given).filter(([k]) => k === "entry" || index.has(k)),
+      ) as typeof given,
+    );
+    const bad = Object.keys(problems) as NumberField[];
+    if (bad.length > 0) {
+      const key = bad[0];
+      const shown = key === "accountSize" && accountRaw === "" ? "" : cell(row, key);
+      errors.push(`Row ${line}, ${headingOf(key)}${shown === "" ? "" : ` "${shown}"`}: ${problems[key]}`);
+      continue;
+    }
 
     trades.push({
       ...base,
@@ -311,17 +380,17 @@ export function fromCsv(text: string): ImportResult {
           ? "open"
           : "manual",
       setup: cell(row, "setup"),
-      planNote: cell(row, "planNote"),
+      planNote: raw(row, "planNote"),
       stopMovedAgainst: cell(row, "stopMovedAgainst").toLowerCase() === "true",
       // absent means "not asked", which must not read as an admission
       stopPlannedBeforeEntry:
         cell(row, "stopPlannedBeforeEntry").trim() === ""
           ? undefined
           : cell(row, "stopPlannedBeforeEntry").toLowerCase() === "true",
-      tradesToday: Number.isFinite(tradesToday) ? tradesToday : base.tradesToday,
-      minutesSincePriorLoss: minutes === undefined ? null : minutes,
-      // deliberately not carried: the image is not in the file
-      screenshotId: undefined,
+      tradesToday,
+      minutesSincePriorLoss: minutes,
+      ...(fees !== null ? { fees } : {}),
+      ...(raw(row, "reviewNote").trim() !== "" ? { reviewNote: raw(row, "reviewNote") } : {}),
     });
   }
 
@@ -329,30 +398,68 @@ export function fromCsv(text: string): ImportResult {
     errors.push("That file has a header but no trades in it.");
   }
 
-  return { trades, errors };
+  return { trades, errors, columns };
 }
 
 /**
  * Merge imported trades into the journal, replacing any with the same id and
  * keeping the rest. Returns the new journal and how it changed.
+ *
+ * `columns` says which fields the file actually had (`fromCsv` reports them).
+ * For a trade this browser already holds, each of those fields is taken from
+ * the file — a blank cell clears it, so a cost or review can be removed by
+ * blanking it — and every other field is kept as stored: the screenshot link,
+ * which no CSV carries, and anything an older export had no column for. It
+ * used to keep any old value the file left blank, so nothing could be cleared.
+ *
+ * `columns` is required. It once defaulted to every column, and the import
+ * page called this without it, so an older file with only a few columns
+ * erased the costs, review notes and plans it had no column for.
  */
-export function mergeTrades(incoming: Trade[]): {
+export function mergeTrades(
+  incoming: Trade[],
+  columns: readonly (keyof Trade)[],
+): {
   trades: Trade[];
   added: number;
   replaced: number;
+  /** New trades left out, each with the reason. */
+  refused: string[];
 } {
   const existing = loadTrades();
   const byId = new Map(existing.map((t) => [t.id, t]));
   let added = 0;
   let replaced = 0;
+  const refused: string[] = [];
 
   for (const t of incoming) {
-    if (byId.has(t.id)) replaced += 1;
-    else added += 1;
-    byId.set(t.id, t);
+    const kept = byId.get(t.id);
+    if (!kept) {
+      // A new trade has nothing stored to fill a missing column from.
+      const problems = tradeNumberProblems(t);
+      const first = Object.values(problems)[0];
+      if (first) {
+        refused.push(`Trade ${t.id} (${t.symbol || "no symbol"}) was not added: ${first}`);
+        continue;
+      }
+      added += 1;
+      byId.set(
+        t.id,
+        Object.fromEntries(Object.entries(t).filter(([, v]) => v !== undefined)) as Trade,
+      );
+      continue;
+    }
+    replaced += 1;
+    const next: Record<string, unknown> = { ...kept };
+    for (const key of columns) {
+      if (key === "id") continue;
+      if (t[key] === undefined) delete next[key];
+      else next[key] = t[key];
+    }
+    byId.set(t.id, next as unknown as Trade);
   }
 
   const next = sortTrades([...byId.values()]);
   persist(next);
-  return { trades: next, added, replaced };
+  return { trades: next, added, replaced, refused };
 }
