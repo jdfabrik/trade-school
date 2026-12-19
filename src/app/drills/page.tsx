@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import DrillRunner from "./DrillRunner";
 import { Card, Narrow, PageHeader } from "@/components/ui";
 import SkillPanel from "@/components/SkillPanel";
-import { SCENARIOS } from "@/lib/scenarios";
+import { INTRADAY_SCENARIOS } from "@/lib/scenarios";
 
 export const metadata: Metadata = {
   title: "Drills",
@@ -36,11 +36,11 @@ export default function DrillsPage() {
           <Card
             href="/drills/replay/"
             title="Replay"
-            meta={`${SCENARIOS.length} charts`}
+            meta={`${INTRADAY_SCENARIOS.length} day-trade charts`}
           >
-            Decide whether a chart holds a setup, plan the trade, then play it
-            forward a day at a time. Five skills marked separately; the result
-            never is.
+            Decide whether a 5-minute chart holds a setup, plan the trade, then
+            play it forward a candle at a time until the closing bell. Five
+            skills marked separately; the result never is.
           </Card>
           <Card href="/drills/chart/" title="Chart markup" meta="Drill">
             Mark an entry, a stop and a target on a chart, size the position,

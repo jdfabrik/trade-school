@@ -6,8 +6,8 @@
  * plan that loses is still a good plan.
  */
 import { describe, it, expect } from "vitest";
-import { scoreRound, ACCOUNT, type Decision } from "./replayDrill";
-import { SCENARIOS, type Scenario } from "./scenarios";
+import { scoreRound, ACCOUNT, MAX_TARGET_RANGES, type Decision } from "./replayDrill";
+import { SCENARIOS, INTRADAY_SCENARIOS, WORKED_EXAMPLE, playForward, rulePlan, type Scenario } from "./scenarios";
 import { affordableSize } from "./trade";
 
 const setup = SCENARIOS.find((s) => s.answer.kind === "pullback" && s.answer.direction === "long")!;
@@ -37,7 +37,7 @@ describe("spotting", () => {
     expect(mark(scoreRound(setup, { action: "pass" }), "spotting")?.correct).toBe(false);
   });
   it("trading against the trend is wrong even with a perfect plan", () => {
-    const stop = setup.recentHigh + setup.dailyRange;
+    const stop = setup.recentHigh + setup.typicalRange;
     const risk = stop - setup.entry;
     const r = scoreRound(setup, {
       action: "short", stop, target: setup.entry - 3 * risk,
@@ -46,7 +46,7 @@ describe("spotting", () => {
     expect(mark(r, "spotting")?.correct).toBe(false);
   });
   it("trading a chart with no setup is wrong", () => {
-    const stop = none.recentLow - 0.2 * none.dailyRange;
+    const stop = none.recentLow - 0.2 * none.typicalRange;
     const r = scoreRound(none, goodLong({ ...none, answer: { ...none.answer, stop } } as Scenario));
     expect(mark(r, "spotting")?.correct).toBe(false);
   });
@@ -68,8 +68,8 @@ describe("the plan", () => {
   });
 
   it("a stop many days' ranges away is marked down", () => {
-    const stop = setup.entry - 4 * setup.dailyRange;
-    const r = scoreRound(setup, goodLong(setup, { stop, target: setup.entry + 12 * setup.dailyRange, shares: affordableSize(ACCOUNT, 1, setup.entry, stop) }));
+    const stop = setup.entry - 4 * setup.typicalRange;
+    const r = scoreRound(setup, goodLong(setup, { stop, target: setup.entry + 12 * setup.typicalRange, shares: affordableSize(ACCOUNT, 1, setup.entry, stop) }));
     expect(mark(r, "stop")?.correct).toBe(false);
   });
 
@@ -151,7 +151,7 @@ describe("quick-fire", () => {
  */
 describe("a plan worked out from the screen, to the cent", () => {
   const shown = (n: number) => Number(n.toFixed(2));
-  const setups = SCENARIOS.filter((s) => s.answer.kind === "pullback");
+  const setups = [...SCENARIOS, ...INTRADAY_SCENARIOS, WORKED_EXAMPLE].filter((s) => s.answer.kind === "pullback");
 
   for (const s of setups) {
     if (s.answer.kind !== "pullback") continue;
@@ -204,8 +204,8 @@ describe("numbers near a line are not rounded onto it", () => {
   });
 
   it("a stop just over 3 days' range away does not call it about 3", () => {
-    const stop = Number((base.entry - 3.04 * base.dailyRange).toFixed(2));
-    const m = scoreRound(base, { action: "long", stop, target: base.entry + 10 * base.dailyRange, shares: 1 }).marks.find((x) => x.skill === "stop")!;
+    const stop = Number((base.entry - 3.04 * base.typicalRange).toFixed(2));
+    const m = scoreRound(base, { action: "long", stop, target: base.entry + 10 * base.typicalRange, shares: 1 }).marks.find((x) => x.skill === "stop")!;
     expect(m.correct).toBe(false);
     expect(m.detail).not.toMatch(/about 3 typical/);
   });
@@ -215,9 +215,9 @@ describe("stop marks at the exact edges", () => {
   const s = SCENARIOS.find((x) => x.id === "choppy-426")!;
 
   it("a stop exactly 3 typical days away is not 'a long way off'", () => {
-    const stop = Number((s.entry - 3 * s.dailyRange).toFixed(2));
-    expect(Math.abs((s.entry - stop) - 3 * s.dailyRange)).toBeLessThan(1e-6);
-    const m = scoreRound(s, { action: "long", stop, target: s.entry + 7 * s.dailyRange, shares: 1 }).marks.find((x) => x.skill === "stop")!;
+    const stop = Number((s.entry - 3 * s.typicalRange).toFixed(2));
+    expect(Math.abs((s.entry - stop) - 3 * s.typicalRange)).toBeLessThan(1e-6);
+    const m = scoreRound(s, { action: "long", stop, target: s.entry + 7 * s.typicalRange, shares: 1 }).marks.find((x) => x.skill === "stop")!;
     expect(m.headline).not.toMatch(/long way off/);
   });
 
@@ -238,5 +238,76 @@ describe("stop marks at the exact edges", () => {
     const [byRisk, cash, buys, price] = m!.slice(1).map((x) => Number(x.replace(/,/g, "")));
     expect(buys).toBe(Math.floor(cash / price + 1e-9));
     expect(byRisk).toBeGreaterThan(buys);
+  });
+});
+
+/*
+ * Found by the independent review: a target of $100,000 on a $100 stock was
+ * marked right ("90,818.2 times the risk") and then claimed you need to win 0%
+ * of trades to break even. A target has to be worth the risk AND reachable.
+ */
+describe("a target has to be reachable, not just far", () => {
+  const base = SCENARIOS.find((s) => s.answer.kind === "pullback" && s.answer.direction === "long")!;
+  const hundred: Scenario = { ...base, entry: 100, recentLow: 99, recentHigh: 101, typicalRange: 1 };
+
+  it("a $100,000 target on a $100 entry is marked wrong, and says why", () => {
+    const t = scoreRound(hundred, { action: "long", stop: 98.9, target: 100_000, shares: 227 }).marks.find((m) => m.skill === "target")!;
+    expect(t.correct).toBe(false);
+    expect(t.detail).toMatch(/typical/);
+    expect(`${t.headline} ${t.detail}`).not.toMatch(/(^|[^\d.])0%/);
+  });
+
+  it("never prints a 0% breakeven, however lopsided the ratio", () => {
+    // A one-cent stop and a target a few ranges away: a real, reachable target
+    // at hundreds of times the risk. The breakeven is real but under 1%.
+    const t = scoreRound(hundred, { action: "long", stop: 99.99, target: 103, shares: 1 }).marks.find((m) => m.skill === "target")!;
+    expect(`${t.headline} ${t.detail}`).not.toMatch(/(^|[^\d.])0%/);
+    expect(t.detail).toMatch(/under 1%/);
+  });
+});
+
+describe("the reach limit never fails the rule's own plan", () => {
+  const every = [...SCENARIOS, ...INTRADAY_SCENARIOS, WORKED_EXAMPLE].filter((s) => s.answer.kind === "pullback");
+
+  it(`the rule's 2:1 target is within ${MAX_TARGET_RANGES} typical ranges on every chart, daily and 5-minute`, () => {
+    expect(every.length).toBeGreaterThan(40);
+    for (const s of every) {
+      const plan = rulePlan(s)!;
+      const reach = Math.abs(plan.target! - s.entry) / s.typicalRange;
+      expect(reach, s.id).toBeLessThanOrEqual(MAX_TARGET_RANGES);
+      const target = Number(plan.target!.toFixed(2));
+      const m = scoreRound(s, { action: plan.direction, stop: plan.stop, target, shares: 1 }).marks.find((x) => x.skill === "target")!;
+      expect(m.correct, `${s.id}: ${m.detail}`).toBe(true);
+    }
+  });
+
+  it("is twice the widest stop still marked right, so any good stop's 2:1 target fits", () => {
+    const s = INTRADAY_SCENARIOS.find((x) => x.answer.kind === "pullback" && x.answer.direction === "long")!;
+    const stop = Number((s.entry - 3 * s.typicalRange).toFixed(2));
+    const target = Number((s.entry + 2 * (s.entry - stop)).toFixed(2));
+    const r = scoreRound(s, { action: "long", stop: Math.min(stop, s.recentLow - 0.01), target, shares: 1 });
+    expect(r.marks.find((m) => m.skill === "target")!.correct).toBe(true);
+  });
+});
+
+describe("day-trade marks speak in candles, and the close ends the trade", () => {
+  const five = INTRADAY_SCENARIOS.find((s) => s.answer.kind === "pullback" && s.answer.direction === "long")!;
+
+  it("measures the stop and target against a typical 5-minute candle, never a day", () => {
+    const plan = rulePlan(five)!;
+    const { marks } = scoreRound(five, { action: "long", stop: plan.stop, target: Number(plan.target!.toFixed(2)), shares: 1 });
+    const text = marks.map((m) => `${m.headline} ${m.detail}`).join(" ");
+    expect(text).toMatch(/typical 5-minute candle's range/);
+    expect(text).not.toMatch(/\bday's range|\bdays' range|20-day/);
+  });
+
+  it("a plan still open at 16:00 is closed at the bell, and letting that happen is sticking to the plan", () => {
+    const quiet = INTRADAY_SCENARIOS.find((s) => s.answer.kind === "pullback" && playForward(s, rulePlan(s)!).exit.kind === "bell")!;
+    const plan = rulePlan(quiet)!;
+    const r = scoreRound(quiet, { action: plan.direction, stop: plan.stop, target: Number(plan.target!.toFixed(2)), shares: 1 });
+    expect(r.outcome!.taken.exit.kind).toBe("bell");
+    const d = r.marks.find((m) => m.skill === "discipline")!;
+    expect(d.correct).toBe(true);
+    expect(d.detail).toMatch(/day traders don't hold overnight/);
   });
 });

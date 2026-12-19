@@ -2,11 +2,18 @@
  * The charts the replay drill shows, and the rule that decides which of them
  * hold a setup.
  *
- * The rule is "Pullback in a trend" from the setups lesson, written down
- * precisely enough for a computer to check:
+ * Two kinds of chart, one rule:
  *
- *   1. The 20-day average is clearly rising (or falling, for a short).
- *   2. In the last two weeks price was well above it (below, for a short).
+ *  - Day trade (the default): 5-minute candles from one session. The trade is
+ *    out by the close, because day traders do not hold overnight.
+ *  - Multi-day: daily candles, held for up to 30 days. That is swing trading,
+ *    and it is labelled as such.
+ *
+ * The rule is "Pullback in a trend" from the setups lesson, written down
+ * precisely enough for a computer to check, on whichever candles are shown:
+ *
+ *   1. The 20-candle average is clearly rising (or falling, for a short).
+ *   2. In the last ten candles price was well above it (below, for a short).
  *   3. Price has come back to it.
  *   4. The last candle turned in the trend's direction.
  *
@@ -18,15 +25,65 @@
  * trade teaches you to always find a trade.
  */
 import { REGIMES, type Bar, type Regime } from "@/data/index";
-import { replay } from "./replay";
+import { INTRADAY_MARKETS, SESSION_TIMES, BARS_PER_SESSION, type IntradayMarket } from "@/data/intraday";
+import { replay, type Plan, type ReplayResult } from "./replay";
 import type { Direction } from "./trade";
 
-/** Candles shown before the decision. */
+export type Timeframe = "intraday" | "daily";
+
+/** Daily: candles shown before the decision. */
 export const VISIBLE = 60;
-/** Candles available to replay after it. */
+/** Daily: candles available to replay after it. */
 export const FUTURE = 30;
-/** Charts from the same market never start closer together than this. */
+/** Daily charts from the same market never start closer together than this. */
 const MIN_GAP = 15;
+
+/**
+ * Intraday: the earliest decision candle, 10:20 (it closes at 10:25), so the
+ * wild opening half hour is on the chart and the last ten candles the rule
+ * looks back over are all from today.
+ */
+export const FIRST_DECISION = 10;
+/** Intraday: the latest, 15:00, so there is an hour left for the trade to play out. */
+export const LAST_DECISION = 66;
+
+/** The words that change with the candles, so every sentence is true of the chart shown. */
+export const WORDS: Record<
+  Timeframe,
+  {
+    average: string;
+    candle: string;
+    candles: string;
+    /** "about 1.8 typical …" */
+    typical: string;
+    /** "more than 3 …" */
+    ranges: string;
+    lookback: string;
+    step: string;
+    steps: string;
+  }
+> = {
+  daily: {
+    average: "20-day average",
+    candle: "daily candle",
+    candles: "daily candles",
+    typical: "day's range",
+    ranges: "days' range",
+    lookback: "two weeks",
+    step: "day",
+    steps: "days",
+  },
+  intraday: {
+    average: "20-candle average",
+    candle: "5-minute candle",
+    candles: "5-minute candles",
+    typical: "5-minute candle's range",
+    ranges: "candles' range",
+    lookback: "50 minutes",
+    step: "candle",
+    steps: "candles",
+  },
+};
 
 /* ------------------------------- indicators ------------------------------- */
 
@@ -59,13 +116,14 @@ export type Verdict =
   | { kind: "stretched"; direction: Direction; stop?: undefined; reasons: string[] }
   | { kind: "unclear"; direction?: undefined; stop?: undefined; reasons: string[] };
 
-/** Thresholds, in average days' ranges, so they mean the same in a calm market and a wild one. */
+/** Thresholds, in average candles' ranges, so they mean the same in a calm market and a wild one. */
 const TREND = 1.0;
 const FLAT = 0.5;
 const EXTENDED = 0.8;
 const STRETCHED = 1.5;
 
-export function classify(bars: Bar[], i: number): Verdict {
+export function classify(bars: Bar[], i: number, timeframe: Timeframe = "daily"): Verdict {
+  const { average: avgName, lookback } = WORDS[timeframe];
   const closes = bars.map((b) => b.c);
   const range = atr(bars, i, 14);
   const avg = sma(closes, i, 20);
@@ -82,8 +140,8 @@ export function classify(bars: Bar[], i: number): Verdict {
       direction: "long",
       stop: Math.min(...recent.map((b) => b.l)) - 0.2 * range,
       reasons: [
-        "The 20-day average was rising steadily.",
-        "In the two weeks before, price had been well above it.",
+        `The ${avgName} was rising steadily.`,
+        `In the ${lookback} before, price had been well above it.`,
         "Price dipped back to the average, and the last candle closed higher than it opened.",
       ],
     };
@@ -95,8 +153,8 @@ export function classify(bars: Bar[], i: number): Verdict {
       direction: "short",
       stop: Math.max(...recent.map((b) => b.h)) + 0.2 * range,
       reasons: [
-        "The 20-day average was falling steadily.",
-        "In the two weeks before, price had been well below it.",
+        `The ${avgName} was falling steadily.`,
+        `In the ${lookback} before, price had been well below it.`,
         "Price bounced back up to the average, and the last candle closed lower than it opened.",
       ],
     };
@@ -105,7 +163,7 @@ export function classify(bars: Bar[], i: number): Verdict {
     return {
       kind: "no-trend",
       reasons: [
-        "The 20-day average was going sideways, so there was no trend to pull back in.",
+        `The ${avgName} was going sideways, so there was no trend to pull back in.`,
         "Without a trend, a dip is just a dip. There was nothing here to join.",
       ],
     };
@@ -137,23 +195,28 @@ export function classify(bars: Bar[], i: number): Verdict {
 
 export interface Scenario {
   id: string;
+  /** 5-minute candles from one session, or daily candles. */
+  timeframe: Timeframe;
+  /** The market (daily) or the session (intraday) the chart comes from. */
   regimeId: string;
-  /** Market type, shown only after the decision so it is not a hint. */
+  /** Market or day type, shown only after the decision so it is not a hint. */
   regimeLabel: string;
-  /** Index of the last visible candle in the regime's series. */
+  /** Index of the last visible candle in the market's whole series. */
   decisionIndex: number;
   visible: Bar[];
+  /** Daily: the next 30 days. Intraday: the rest of the session, to the close. */
   future: Bar[];
+  /** One axis label per candle, visible then future: a date, or a time such as "10:35". */
   dates: string[];
-  /** The 20-day average for every candle shown, visible then future. */
+  /** The 20-candle average for every candle shown, visible then future. */
   average: number[];
   /** You get in at the last visible close. */
   entry: number;
   /** Lowest low and highest high of the last six visible candles. */
   recentLow: number;
   recentHigh: number;
-  /** Typical daily range at the decision, for judging how wide a stop is. */
-  dailyRange: number;
+  /** Typical range of one candle at the decision (a day's, or five minutes'), for judging how wide a stop is. */
+  typicalRange: number;
   answer: Verdict;
 }
 
@@ -163,48 +226,83 @@ export interface Scenario {
  * so the numbers being judged are the numbers on the screen. The recent low
  * rounds down and the recent high up, so "beyond it" is still true of the
  * real candles; the rule's stop rounds away from the entry for the same reason.
+ * Daily and intraday charts go through the same rounding.
  */
 const toCent = (n: number) => Math.round(n * 100) / 100;
 const centDown = (n: number) => Math.floor(Math.round(n * 1e6) / 1e4) / 100;
 const centUp = (n: number) => Math.ceil(Math.round(n * 1e6) / 1e4) / 100;
 
-function build(regime: Regime, i: number, raw: Verdict): Scenario {
+function build(args: {
+  id: string;
+  timeframe: Timeframe;
+  regimeId: string;
+  regimeLabel: string;
+  bars: Bar[];
+  /** Decision candle, first candle shown and last candle shown, in `bars`. */
+  i: number;
+  from: number;
+  to: number;
+  labels: string[];
+  raw: Verdict;
+}): Scenario {
+  const { bars, i, from, to, raw } = args;
   const answer: Verdict =
     raw.kind === "pullback"
       ? { ...raw, stop: raw.direction === "long" ? centDown(raw.stop) : centUp(raw.stop) }
       : raw;
-  const closes = regime.bars.map((b) => b.c);
-  const from = i - VISIBLE + 1;
-  const to = i + FUTURE;
-  const recent = regime.bars.slice(i - 5, i + 1);
+  const closes = bars.map((b) => b.c);
+  const recent = bars.slice(i - 5, i + 1);
   return {
-    id: `${regime.id}-${i}`,
-    regimeId: regime.id,
-    regimeLabel: regime.label,
+    id: args.id,
+    timeframe: args.timeframe,
+    regimeId: args.regimeId,
+    regimeLabel: args.regimeLabel,
     decisionIndex: i,
-    visible: regime.bars.slice(from, i + 1),
-    future: regime.bars.slice(i + 1, to + 1),
-    dates: regime.dates.slice(from, to + 1),
+    visible: bars.slice(from, i + 1),
+    future: bars.slice(i + 1, to + 1),
+    dates: args.labels,
     average: Array.from({ length: to - from + 1 }, (_, k) => sma(closes, from + k, 20)),
-    entry: toCent(regime.bars[i].c),
+    entry: toCent(bars[i].c),
     recentLow: centDown(Math.min(...recent.map((b) => b.l))),
     recentHigh: centUp(Math.max(...recent.map((b) => b.h))),
-    dailyRange: toCent(atr(regime.bars, i, 14)),
+    typicalRange: toCent(atr(bars, i, 14)),
     answer,
   };
 }
 
-/** A fixed shuffle, so the order is mixed but the same on every visit. */
-function seededOrder<T>(items: T[], seed: number): T[] {
-  const out = items.slice();
+function buildDaily(regime: Regime, i: number, raw: Verdict): Scenario {
+  const from = i - VISIBLE + 1;
+  const to = i + FUTURE;
+  return build({
+    id: `${regime.id}-${i}`,
+    timeframe: "daily",
+    regimeId: regime.id,
+    regimeLabel: regime.label,
+    bars: regime.bars,
+    i,
+    from,
+    to,
+    labels: regime.dates.slice(from, to + 1),
+    raw,
+  });
+}
+
+/** mulberry32: a fixed sequence, so every "random" pick is the same on every visit. */
+function seeded(seed: number) {
   let s = seed >>> 0;
-  const next = () => {
+  return () => {
     s = (s + 0x6d2b79f5) >>> 0;
     let t = s;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** A fixed shuffle, so the order is mixed but the same on every visit. */
+function seededOrder<T>(items: T[], seed: number): T[] {
+  const out = items.slice();
+  const next = seeded(seed);
   for (let k = out.length - 1; k > 0; k--) {
     const j = Math.floor(next() * (k + 1));
     [out[k], out[j]] = [out[j], out[k]];
@@ -264,17 +362,145 @@ function chooseScenarios(): Scenario[] {
       turn = turn === "no-trend" ? "stretched" : "no-trend";
     }
 
-    for (const i of [...setups, ...without]) all.push(build(regime, i, verdicts[i]));
+    for (const i of [...setups, ...without]) all.push(buildDaily(regime, i, verdicts[i]));
   }
   return seededOrder(all, 20261218);
 }
 
+/** Multi-day charts: daily candles, a trade held for up to 30 days. */
 export const SCENARIOS: Scenario[] = chooseScenarios();
+
+/* ------------------------------ intraday charts ---------------------------- */
+
+/** Where one session sits in its market's end-to-end candles. */
+const sessionStart = (d: number) => d * BARS_PER_SESSION;
+
+function buildIntraday(market: IntradayMarket, d: number, k: number, raw: Verdict): Scenario {
+  const session = market.sessions[d];
+  const start = sessionStart(d);
+  return build({
+    id: `${session.id}-${SESSION_TIMES[k].replace(":", "")}`,
+    timeframe: "intraday",
+    regimeId: session.id,
+    regimeLabel: session.label,
+    bars: market.bars,
+    i: start + k,
+    from: start,
+    to: start + BARS_PER_SESSION - 1,
+    labels: SESSION_TIMES,
+    raw,
+  });
+}
+
+/**
+ * One chart per session at most: two decisions in the same session would share
+ * a chart, and the second would show the first one's future.
+ *
+ * Every session with a setup in the decision window gives one setup chart, at a
+ * fixed-random signal. As many sessions without one give a chart at a
+ * fixed-random point where the rule says no, alternating "no trend" and
+ * "chasing", so time of day is no clue either way. The first long setup is
+ * kept back for the worked example and never appears in the drill.
+ */
+function chooseIntraday(): { scenarios: Scenario[]; example: Scenario } {
+  const pick = seeded(20261219);
+  const choose = <T,>(xs: T[]) => xs[Math.floor(pick() * xs.length)];
+
+  type Spot = { market: IntradayMarket; d: number; k: number; v: Verdict };
+  type Day = { signals: Spot[]; noTrend: Spot[]; stretched: Spot[] };
+  const days: Day[] = [];
+
+  for (const market of INTRADAY_MARKETS) {
+    market.sessions.forEach((session, d) => {
+      if (session.warmUp) return;
+      const day: Day = { signals: [], noTrend: [], stretched: [] };
+      for (let k = FIRST_DECISION; k <= LAST_DECISION; k++) {
+        const spot = { market, d, k, v: classify(market.bars, sessionStart(d) + k, "intraday") };
+        if (spot.v.kind === "pullback") day.signals.push(spot);
+        else if (spot.v.kind === "no-trend") day.noTrend.push(spot);
+        else if (spot.v.kind === "stretched") day.stretched.push(spot);
+      }
+      days.push(day);
+    });
+  }
+
+  // The worked example, kept out of the drill: of all the buy setups, the one
+  // with the widest stop for its price, so its numbers are the easiest to read.
+  const longs = days.flatMap((x) => x.signals.filter((s) => s.v.direction === "long").map((s) => ({ day: x, s })));
+  const width = ({ s }: (typeof longs)[number]) => {
+    const entry = s.market.bars[sessionStart(s.d) + s.k].c;
+    return Math.abs(entry - (s.v.stop as number)) / entry;
+  };
+  const { day: exampleDay, s: ex } = longs.reduce((a, b) => (width(b) > width(a) ? b : a));
+  const example = buildIntraday(ex.market, ex.d, ex.k, ex.v);
+
+  const usable = days.filter((x) => x !== exampleDay);
+  const withSetup = usable.filter((x) => x.signals.length);
+  const without = usable.filter((x) => !x.signals.length && (x.noTrend.length || x.stretched.length));
+  // Trend days outnumber quiet ones, so some sessions with a setup later in the
+  // day give a "no" chart instead, until the two piles are level.
+  const convertible = seededOrder(
+    withSetup.filter((x) => x.noTrend.length || x.stretched.length),
+    20261220,
+  );
+  while (withSetup.length - without.length > 1 && convertible.length) {
+    const day = convertible.pop()!;
+    withSetup.splice(withSetup.indexOf(day), 1);
+    without.push(day);
+  }
+
+  const setupSpots = withSetup.map((x) => choose(x.signals));
+  let turn: "noTrend" | "stretched" = "noTrend";
+  const withoutSpots = without.map((x) => {
+    const pool = x[turn].length ? x[turn] : x[turn === "noTrend" ? "stretched" : "noTrend"];
+    turn = turn === "noTrend" ? "stretched" : "noTrend";
+    return choose(pool);
+  });
+  // Never more of one kind than the other, give or take one.
+  const n = Math.min(setupSpots.length, withoutSpots.length) + 1;
+
+  const scenarios = seededOrder(
+    [...setupSpots.slice(0, n), ...withoutSpots.slice(0, n)].map((s) => buildIntraday(s.market, s.d, s.k, s.v)),
+    20261219,
+  );
+  return { scenarios, example };
+}
+
+const intraday = chooseIntraday();
+
+/** Day-trade charts: 5-minute candles, the trade closed by the bell. The default. */
+export const INTRADAY_SCENARIOS: Scenario[] = intraday.scenarios;
+
+/** The one setup walked through step by step before a first round. Not in the drill. */
+export const WORKED_EXAMPLE: Scenario = intraday.example;
+
+export function scenariosFor(timeframe: Timeframe): Scenario[] {
+  return timeframe === "intraday" ? INTRADAY_SCENARIOS : SCENARIOS;
+}
+
+/** Play a plan forward over a chart's future. A day trade is closed at the bell. */
+export function playForward(s: Scenario, plan: Plan, options: { exitAt?: number } = {}): ReplayResult {
+  return replay(s.future, plan, { ...options, closeAtBell: s.timeframe === "intraday" });
+}
+
+/** The rule's own plan on a setup: its stop, and a target at twice the risk. */
+export function rulePlan(s: Scenario): Plan | null {
+  if (s.answer.kind !== "pullback") return null;
+  const risk = Math.abs(s.entry - s.answer.stop);
+  return {
+    direction: s.answer.direction,
+    entry: s.entry,
+    stop: s.answer.stop,
+    target: s.answer.direction === "long" ? s.entry + 2 * risk : s.entry - 2 * risk,
+  };
+}
 
 /* --------------------------- the rule's real record ------------------------ */
 
 export interface RuleTrade {
+  /** Daily: the market. Intraday: the market, with `session` for the day. */
   regimeId: string;
+  session?: string;
   /** Candle the rule fired on; the trade enters at its close. */
   index: number;
   /** Candle the trade ended on. */
@@ -289,41 +515,71 @@ export interface RuleRecord {
   list: RuleTrade[];
 }
 
-let cachedRecord: RuleRecord | null = null;
+const cachedRecord: Partial<Record<Timeframe, RuleRecord>> = {};
 
-/**
- * The rule traded its own way through all of this data: its own stop, a target
- * at twice the risk, over the same 30 candles the drill replays. One trade at a
- * time — a signal that arrives while a trade is still open is not taken, since
- * the same dip often fires again the next day and counting it twice would
- * multiply one outcome.
- */
-export function ruleRecord(): RuleRecord {
-  if (cachedRecord) return cachedRecord;
-  const list: RuleTrade[] = [];
-  for (const regime of REGIMES) {
-    let flatFrom = VISIBLE - 1;
-    for (let i = VISIBLE - 1; i < regime.bars.length - FUTURE; i++) {
-      if (i < flatFrom) continue;
-      const v = classify(regime.bars, i);
-      if (v.kind !== "pullback") continue;
-      const entry = regime.bars[i].c;
-      const risk = Math.abs(entry - v.stop);
-      const target = v.direction === "long" ? entry + 2 * risk : entry - 2 * risk;
-      const result = replay(regime.bars.slice(i + 1, i + 1 + FUTURE), {
-        direction: v.direction,
-        entry,
-        stop: v.stop,
-        target,
-      });
-      const exitIndex = i + 1 + result.exit.bar;
-      list.push({ regimeId: regime.id, index: i, exitIndex, r: result.r });
-      flatFrom = exitIndex + 1;
-    }
-  }
+function tally(list: RuleTrade[]): RuleRecord {
   const trades = list.length;
   const wins = list.filter((t) => t.r > 0).length;
   const total = list.reduce((a, t) => a + t.r, 0);
-  cachedRecord = { trades, wins, averageR: trades ? total / trades : NaN, list };
-  return cachedRecord;
+  return { trades, wins, averageR: trades ? total / trades : NaN, list };
+}
+
+function rulePlanAt(bars: Bar[], i: number, v: Extract<Verdict, { kind: "pullback" }>): Plan {
+  const entry = bars[i].c;
+  const risk = Math.abs(entry - v.stop);
+  return { direction: v.direction, entry, stop: v.stop, target: v.direction === "long" ? entry + 2 * risk : entry - 2 * risk };
+}
+
+/**
+ * The rule traded its own way through all of the data for one timeframe: its
+ * own stop, a target at twice the risk. One trade at a time — a signal that
+ * arrives while a trade is still open is not taken, since the same dip often
+ * fires again on the next candle and counting it twice would multiply one
+ * outcome.
+ *
+ * Daily: over the same 30 candles the drill replays. Intraday: over the same
+ * decision window as the drill, closed at the bell at the latest, so no trade
+ * ever runs from one session into the next.
+ */
+export function ruleRecord(timeframe: Timeframe = "daily"): RuleRecord {
+  const cached = cachedRecord[timeframe];
+  if (cached) return cached;
+  const list: RuleTrade[] = [];
+
+  if (timeframe === "daily") {
+    for (const regime of REGIMES) {
+      let flatFrom = VISIBLE - 1;
+      for (let i = VISIBLE - 1; i < regime.bars.length - FUTURE; i++) {
+        if (i < flatFrom) continue;
+        const v = classify(regime.bars, i);
+        if (v.kind !== "pullback") continue;
+        const result = replay(regime.bars.slice(i + 1, i + 1 + FUTURE), rulePlanAt(regime.bars, i, v));
+        const exitIndex = i + 1 + result.exit.bar;
+        list.push({ regimeId: regime.id, index: i, exitIndex, r: result.r });
+        flatFrom = exitIndex + 1;
+      }
+    }
+  } else {
+    for (const market of INTRADAY_MARKETS) {
+      market.sessions.forEach((session, d) => {
+        if (session.warmUp) return;
+        const start = sessionStart(d);
+        const end = start + BARS_PER_SESSION - 1;
+        let flatFrom = start + FIRST_DECISION;
+        for (let i = start + FIRST_DECISION; i <= start + LAST_DECISION; i++) {
+          if (i < flatFrom) continue;
+          const v = classify(market.bars, i, "intraday");
+          if (v.kind !== "pullback") continue;
+          const result = replay(market.bars.slice(i + 1, end + 1), rulePlanAt(market.bars, i, v), { closeAtBell: true });
+          const exitIndex = i + 1 + result.exit.bar;
+          list.push({ regimeId: market.id, session: session.id, index: i, exitIndex, r: result.r });
+          flatFrom = exitIndex + 1;
+        }
+      });
+    }
+  }
+
+  const record = tally(list);
+  cachedRecord[timeframe] = record;
+  return record;
 }

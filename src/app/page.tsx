@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Card, GradePill, Shell } from "@/components/ui";
-import { SCENARIOS } from "@/lib/scenarios";
+import { INTRADAY_SCENARIOS } from "@/lib/scenarios";
 import { LESSONS } from "@/content/lessons";
 import { QUESTIONS } from "@/content/questions";
 import { GLOSSARY } from "@/content/glossary";
@@ -45,16 +45,16 @@ export default function Home() {
 
           <div className="mt-8 flex flex-wrap gap-3">
             <Link
-              href="/journal/"
+              href="/drills/replay/"
               className="rounded-xl bg-accent px-5 py-3 font-medium text-bg transition-opacity hover:opacity-90"
             >
-              Log a trade
+              Start a five-minute practice
             </Link>
             <Link
-              href="/drills/replay/"
+              href="/journal/"
               className="rounded-xl border border-border px-5 py-3 font-medium transition-colors hover:border-accent hover:text-accent"
             >
-              Practise on a chart replay
+              Log a trade
             </Link>
             <Link
               href="/learn/"
@@ -63,6 +63,14 @@ export default function Home() {
               Start with the lessons
             </Link>
           </div>
+
+          <p className="mt-3 max-w-2xl text-sm text-muted">
+            Never traded? Start with the practice. It walks you through one
+            made-up trade step by step, then gives you a chart of your own:
+            spot the setup, place the stop and target, work out the size, and
+            watch it play out to the closing bell. Nothing to set up and no
+            money involved.
+          </p>
 
           <dl className="mt-12 grid max-w-2xl grid-cols-2 gap-4 border-t border-border pt-6 text-sm sm:grid-cols-4">
             <div>
@@ -221,10 +229,11 @@ export default function Home() {
           What is here
         </h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Card href="/drills/replay/" title="Replay drill" meta={`${SCENARIOS.length} practice charts`}>
-            A chart stops at a decision. Say whether it is a setup, plan the
-            stop, target and size, then play it forward one day at a time. Half
-            the charts are not setups, and passing on those is the right answer.
+          <Card href="/drills/replay/" title="Replay drill" meta={`${INTRADAY_SCENARIOS.length} day-trade charts`}>
+            A 5-minute chart stops at a decision. Say whether it is a setup,
+            plan the stop, target and size, then play it forward one candle at
+            a time until the closing bell. Half the charts are not setups, and
+            passing on those is the right answer.
           </Card>
           <Card href="/learn/" title="Learn" meta={`${LESSONS.length} lessons`}>
             Risk, position size, stops, R-multiples, setups and the mistakes

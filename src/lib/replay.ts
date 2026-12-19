@@ -12,8 +12,11 @@
  *    A stop is an instruction to get out, not a guaranteed price, and a gap
  *    through it costs more than the 1R that was planned.
  *  - A candle that touches both the stop and the target is counted as a stop.
- *    A daily candle does not record which came first, and assuming the better
- *    one would teach that stops are rarer than they are.
+ *    A candle does not record which came first, and assuming the better one
+ *    would teach that stops are rarer than they are.
+ *
+ * A day trade is never held overnight: with `closeAtBell`, a trade still open
+ * at the last candle of the session is closed at its close, the bell.
  */
 import type { Bar } from "@/data/index";
 import { stopIsOnTheRightSide, targetIsOnTheRightSide, type Direction } from "./trade";
@@ -36,7 +39,11 @@ export interface Fill {
 }
 
 export interface Exit {
-  kind: "stop" | "target" | "manual" | "time";
+  /**
+   * `time`: the chart ran out with the trade still open. `bell`: the session
+   * ended, and a day trader is out by the close.
+   */
+  kind: "stop" | "target" | "manual" | "time" | "bell";
   price: number;
   /** Index into the bars given to {@link replay}. */
   bar: number;
@@ -90,12 +97,14 @@ export function stepBar(plan: Plan, bar: Bar): Fill | null {
  *
  * `exitAt` closes the trade by hand at that candle's close, if it is still open
  * by then. With no fill and no hand exit, the trade is closed at the last
- * candle's close: the drill only shows so much of the future.
+ * candle's close: the drill only shows so much of the future. With
+ * `closeAtBell`, the bars are the rest of one session and that last close is
+ * the bell.
  */
 export function replay(
   bars: Bar[],
   plan: Plan,
-  options: { exitAt?: number } = {},
+  options: { exitAt?: number; closeAtBell?: boolean } = {},
 ): ReplayResult {
   if (bars.length === 0) throw new Error("Nothing to replay.");
   if (!stopIsOnTheRightSide({ ...plan })) {
@@ -146,7 +155,7 @@ export function replay(
     if (options.exitAt === i || last) {
       return {
         exit: {
-          kind: options.exitAt === i ? "manual" : "time",
+          kind: options.exitAt === i ? "manual" : options.closeAtBell ? "bell" : "time",
           price: bar.c,
           bar: i,
           gapped: false,

@@ -4,7 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CandleChart, { type PriceLine } from "@/components/CandleChart";
 import { Stat } from "@/components/ui";
 import { DATA_NOTICE } from "@/data/index";
-import { SCENARIOS, ruleRecord, FUTURE, type Scenario } from "@/lib/scenarios";
+import {
+  WORDS,
+  rulePlan,
+  ruleRecord,
+  scenariosFor,
+  type Scenario,
+  type Timeframe,
+} from "@/lib/scenarios";
 import { replay, rAt, type Plan } from "@/lib/replay";
 import {
   ACCOUNT,
@@ -15,16 +22,28 @@ import {
   type Mark,
   type RoundResult,
 } from "@/lib/replayDrill";
-import { recordMarks } from "@/lib/skills";
+import { recordMarks, SKILLS, type SkillId } from "@/lib/skills";
 import { plannedRR, wholeShares } from "@/lib/trade";
 import { MIN_RR } from "@/lib/grade";
 
 /* ------------------------------- small helpers ----------------------------- */
 
-const POSITION_KEY = "ts:replay:position:v1";
+const POSITION_KEYS: Record<Timeframe, string> = {
+  daily: "ts:replay:position:v1",
+  intraday: "ts:replay:position:intraday:v1",
+};
 const MODE_KEY = "ts:replay:mode:v1";
+const TIMEFRAME_KEY = "ts:replay:timeframe:v1";
 const STEP_MS = 450;
-const SLOTS = 60 + FUTURE;
+
+/** One concrete thing to do, for each skill practised on its own. */
+export const SKILL_TIPS: Record<SkillId, string> = {
+  spotting: "Check all four conditions before you answer. If even one is missing, the answer is no trade.",
+  stop: "Find the lowest low of the last six candles (the highest high, for a short) and put the stop a few cents beyond it, not on it.",
+  target: "Take the distance from entry to stop, double it, and add it to the entry. Nearer is not worth the risk; miles away is not a plan.",
+  sizing: "Divide $250 by the distance from entry to stop and round down. Then check $25,000 can buy that many.",
+  discipline: "Once you are in, only press Next. Let the stop, the target or the close end it, even when it hurts to watch.",
+};
 
 const usd = (n: number) =>
   `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -65,11 +84,34 @@ type Phase = "read" | "plan" | "replay" | "review";
 type Action = "long" | "short";
 type Mode = "full" | "quick";
 
+const TIMEFRAME_LABELS: Record<Timeframe, string> = {
+  intraday: "Day trade (5-minute)",
+  daily: "Multi-day (daily)",
+};
+
 /* ------------------------------- the component ----------------------------- */
 
-export default function ReplayDrill({ scenarios = SCENARIOS }: { scenarios?: Scenario[] }) {
-  const [index, setIndex] = useState(0);
-  const [mode, setMode] = useState<Mode>("full");
+export default function ReplayDrill({
+  scenarios: fixed,
+  focus = null,
+  onShowExample,
+  autoFocus = false,
+}: {
+  /** A fixed set of charts (tests, embedding). Without it, the chosen timeframe's charts, day trades first. */
+  scenarios?: Scenario[];
+  /** Practise one skill: spotting runs quick-fire, the rest full trades with that mark shown first. */
+  focus?: SkillId | null;
+  /** Offers a link back to the worked example. */
+  onShowExample?: () => void;
+  /** Move focus to the question on mount, when arriving from the worked example. */
+  autoFocus?: boolean;
+}) {
+  const [chosenTimeframe, setTimeframe] = useState<Timeframe>("intraday");
+  const timeframe = fixed?.[0]?.timeframe ?? chosenTimeframe;
+  const scenarios = fixed ?? scenariosFor(timeframe);
+  const [positions, setPositions] = useState<Record<Timeframe, number>>({ daily: 0, intraday: 0 });
+  const index = positions[timeframe] % scenarios.length;
+  const [mode, setMode] = useState<Mode>(focus === "spotting" ? "quick" : "full");
   const [phase, setPhase] = useState<Phase>("read");
   const [action, setAction] = useState<Action | null>(null);
   const [stopText, setStopText] = useState("");
@@ -95,19 +137,33 @@ export default function ReplayDrill({ scenarios = SCENARIOS }: { scenarios?: Sce
     return () => cancelAnimationFrame(id);
   }, [phase]);
 
+  // Arriving from the worked example: the drill is the new step, so it takes focus.
+  useEffect(() => {
+    if (!autoFocus) return;
+    const id = requestAnimationFrame(() => headingRef.current?.focus());
+    return () => cancelAnimationFrame(id);
+  }, [autoFocus]);
+
   // Pick up where this browser left off, after mounting (the page is built
   // ahead of time without storage, so reading it during render would mismatch).
+  // A skill to practise, from the link that brought you here, wins over the
+  // remembered mode for this visit without overwriting it.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of storage after hydration
-    setIndex(readNumber(POSITION_KEY, 0) % scenarios.length);
+    setPositions({ daily: readNumber(POSITION_KEYS.daily, 0), intraday: readNumber(POSITION_KEYS.intraday, 0) });
     try {
-      if (window.localStorage.getItem(MODE_KEY) === "quick") setMode("quick");
+      if (focus) setMode(focus === "spotting" ? "quick" : "full");
+      else if (window.localStorage.getItem(MODE_KEY) === "quick") setMode("quick");
+      if (window.localStorage.getItem(TIMEFRAME_KEY) === "daily") setTimeframe("daily");
     } catch {
-      /* default mode */
+      /* default mode and timeframe */
     }
-  }, [scenarios.length]);
+  }, [focus]);
 
   const s = scenarios[index];
+  const words = WORDS[s.timeframe];
+  const intraday = s.timeframe === "intraday";
+  const future = s.future.length;
   const stop = parse(stopText);
   const target = parse(targetText);
   const shares = parse(sharesText);
@@ -150,6 +206,7 @@ export default function ReplayDrill({ scenarios = SCENARIOS }: { scenarios?: Sce
 
   const partial = useMemo(() => {
     if (!plan || revealed === 0) return null;
+    // Only what has been revealed: the bell is not rung until the last candle.
     return replay(s.future.slice(0, revealed), plan);
   }, [plan, revealed, s.future]);
 
@@ -174,13 +231,13 @@ export default function ReplayDrill({ scenarios = SCENARIOS }: { scenarios?: Sce
   useEffect(() => {
     if (phase !== "replay" || !partial || !plan) return;
     const k = partial.exit.kind;
-    if (k === "stop" || k === "target" || revealed >= FUTURE) {
+    if (k === "stop" || k === "target" || revealed >= future) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- the round ends when the replay reaches a fill
       finish({ action: plan.direction, stop: plan.stop, target: plan.target!, shares: shares! });
     }
-  }, [partial, phase, plan, revealed, shares, finish]);
+  }, [partial, phase, plan, revealed, shares, finish, future]);
 
-  const step = useCallback(() => setRevealed((n) => Math.min(FUTURE, n + 1)), []);
+  const step = useCallback(() => setRevealed((n) => Math.min(future, n + 1)), [future]);
 
   useEffect(() => {
     if (!playing || phase !== "replay") return;
@@ -238,8 +295,8 @@ export default function ReplayDrill({ scenarios = SCENARIOS }: { scenarios?: Sce
 
   function next() {
     const n = (index + 1) % scenarios.length;
-    setIndex(n);
-    write(POSITION_KEY, String(n));
+    setPositions((p) => ({ ...p, [timeframe]: n }));
+    write(POSITION_KEYS[timeframe], String(n));
     setPhase("read");
     setAction(null);
     setStopText("");
@@ -258,9 +315,14 @@ export default function ReplayDrill({ scenarios = SCENARIOS }: { scenarios?: Sce
     write(MODE_KEY, m);
   }
 
+  function switchTimeframe(t: Timeframe) {
+    setTimeframe(t);
+    write(TIMEFRAME_KEY, t);
+  }
+
   /* --------------------------------- chart ---------------------------------- */
 
-  const shownFuture = phase === "review" ? FUTURE : phase === "replay" ? revealed : 0;
+  const shownFuture = phase === "review" ? future : phase === "replay" ? revealed : 0;
   const bars = useMemo(() => [...s.visible, ...s.future.slice(0, shownFuture)], [s, shownFuture]);
 
   const lines: PriceLine[] = [];
@@ -274,27 +336,83 @@ export default function ReplayDrill({ scenarios = SCENARIOS }: { scenarios?: Sce
     if (stop !== null) lines.push({ price: stop, label: `Stop ${usd(stop)}`, tone: "sell" });
     if (target !== null) lines.push({ price: target, label: `Target ${usd(target)}`, tone: "buy" });
   } else if (phase === "review" && result?.ruleTrade && s.answer.kind === "pullback") {
-    const risk = Math.abs(s.entry - s.answer.stop);
-    const t = s.answer.direction === "long" ? s.entry + 2 * risk : s.entry - 2 * risk;
+    const rule = rulePlan(s)!;
     lines.push(
       { price: s.entry, label: `Entry ${usd(s.entry)}`, tone: "muted" },
-      { price: s.answer.stop, label: "Rule's stop", tone: "sell", dashed: true },
-      { price: t, label: "Rule's target", tone: "buy", dashed: true },
+      { price: rule.stop, label: "Rule's stop", tone: "sell", dashed: true },
+      { price: rule.target!, label: "Rule's target", tone: "buy", dashed: true },
     );
   }
 
-  const record = useMemo(() => ruleRecord(), []);
+  const record = useMemo(() => ruleRecord(s.timeframe), [s.timeframe]);
+  const focusSkill = focus ? SKILLS.find((k) => k.id === focus) : undefined;
+  const marks = quickMark ? [quickMark] : result ? result.marks : [];
+  // The skill being practised is the first mark you read.
+  const ordered = focus ? [...marks.filter((m) => m.skill === focus), ...marks.filter((m) => m.skill !== focus)] : marks;
+  const lastTime = intraday ? s.dates[bars.length - 1] : undefined;
+  const exit = result?.outcome?.taken.exit;
   const nowR = partial && plan ? rAt(plan, bars[bars.length - 1].c) : 0;
+  const exitText = !exit
+    ? ""
+    : exit.kind === "stop"
+      ? "stopped out"
+      : exit.kind === "target"
+        ? "target hit"
+        : exit.kind === "manual"
+          ? "closed by hand"
+          : exit.kind === "bell"
+            ? "closed at the close — day traders don't hold overnight"
+            : "closed at the last day shown";
+  const between = intraday ? "between one candle and the next" : "overnight";
 
   /* --------------------------------- render --------------------------------- */
 
   return (
     <div>
+      {focusSkill && (
+        <p className="mb-4 rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 text-sm">
+          <strong>Practising: {focusSkill.label}.</strong> {SKILL_TIPS[focusSkill.id]}
+        </p>
+      )}
+
       {/* ------------------------------ top strip ----------------------------- */}
+      {!fixed && (
+        <div className="mb-3">
+          <div role="group" aria-label="Kind of trade" className="inline-flex flex-wrap gap-1 rounded-xl border border-border p-1 text-xs">
+            {(["intraday", "daily"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                aria-pressed={timeframe === t}
+                disabled={phase !== "read"}
+                onClick={() => switchTimeframe(t)}
+                className={`rounded-lg px-3 py-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  timeframe === t ? "bg-accent-soft text-accent" : "text-muted hover:text-fg"
+                }`}
+              >
+                {TIMEFRAME_LABELS[t]}
+              </button>
+            ))}
+          </div>
+          {timeframe === "daily" && (
+            <p className="mt-2 text-xs text-warn">
+              Multi-day trades are held overnight, for up to 30 days. That is swing trading: day traders don&rsquo;t hold overnight, and are out by the close.
+            </p>
+          )}
+        </div>
+      )}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <p className="tabular font-mono text-xs uppercase tracking-widest text-muted">
           Chart {index + 1} of {scenarios.length}
           {session.rounds > 0 && ` · this visit: ${session.right} of ${session.total} right`}
+          {onShowExample && phase === "read" && (
+            <>
+              {" · "}
+              <button type="button" onClick={onShowExample} className="normal-case tracking-normal text-accent underline underline-offset-4">
+                See the worked example
+              </button>
+            </>
+          )}
         </p>
         <div role="group" aria-label="Drill mode" className="flex gap-1 rounded-xl border border-border p-1 text-xs">
           {(["full", "quick"] as const).map((m) => (
@@ -317,18 +435,21 @@ export default function ReplayDrill({ scenarios = SCENARIOS }: { scenarios?: Sce
       <CandleChart
         bars={bars}
         dates={s.dates}
-        slots={SLOTS}
-        overlay={{ values: s.average.slice(0, bars.length), label: "20-day average" }}
+        slots={s.visible.length + s.future.length}
+        overlay={{ values: s.average.slice(0, bars.length), label: words.average }}
         lines={lines}
         height={360}
-        ariaLabel={`Practice chart ${index + 1}: ${bars.length} daily candles with their 20-day average${
+        ariaLabel={`Practice chart ${index + 1}: ${bars.length} ${words.candles}${
+          intraday ? ` from ${s.dates[0]} to ${lastTime}` : ""
+        } with their ${words.average}${
           shownFuture ? `, including ${shownFuture} after your decision` : ""
         }. The last close before the decision was ${usd(s.entry)}.`}
       />
       <p className="mt-2 text-xs text-muted">
         <span className="mr-3 inline-flex items-center gap-1.5">
-          <span aria-hidden className="inline-block h-0.5 w-4 bg-accent" /> 20-day average
+          <span aria-hidden className="inline-block h-0.5 w-4 bg-accent" /> {words.average}
         </span>
+        {intraday && "Times are the start of each 5-minute candle; the session ends at the 16:00 bell. "}
         {DATA_NOTICE}
       </p>
 
@@ -339,14 +460,15 @@ export default function ReplayDrill({ scenarios = SCENARIOS }: { scenarios?: Sce
             Is this a pullback in a trend?
           </h2>
           <p className="mt-1 text-sm text-muted">
-            You would get in at the last close, {usd(s.entry)}. Only trade it if it matches the setup.
+            You would get in at the last close, {usd(s.entry)}{intraday && ` (the ${s.dates[s.visible.length - 1]} candle)`}. Only trade it if it matches the setup.
+            {intraday && " Any trade is closed at 16:00 if nothing else ends it first."}
             {mode === "quick" && " Quick-fire: decide, see the answer, next chart."}
           </p>
           <details className="mt-3 rounded-xl border border-border bg-surface-2 px-4 py-3 text-sm">
             <summary className="cursor-pointer font-medium">What counts as a pullback in a trend</summary>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted">
-              <li>The 20-day average is clearly rising (or falling, for a short).</li>
-              <li>In the last two weeks price was well above it (below, for a short).</li>
+              <li>The {words.average} is clearly rising (or falling, for a short).</li>
+              <li>In the last {intraday ? "ten candles (50 minutes)" : "two weeks"} price was well above it (below, for a short).</li>
               <li>Price has come back to the average.</li>
               <li>The last candle turned back in the trend&rsquo;s direction.</li>
             </ol>
@@ -377,8 +499,8 @@ export default function ReplayDrill({ scenarios = SCENARIOS }: { scenarios?: Sce
           </h2>
           <p className="mt-1 text-sm text-muted">
             Entry {usd(s.entry)}. Recent {action === "long" ? "low" : "high"}{" "}
-            {usd(action === "long" ? s.recentLow : s.recentHigh)}. A typical day moves about {usd(s.dailyRange)}.
-            Account {usd0(ACCOUNT)}, risking {RISK_PCT}% a trade.
+            {usd(action === "long" ? s.recentLow : s.recentHigh)}. A typical {intraday ? "5-minute candle" : "day"} moves about {usd(s.typicalRange)}.
+            Account {usd0(ACCOUNT)}, risking {RISK_PCT}% a trade.{intraday && " Out by 16:00 whatever happens."}
           </p>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
@@ -458,16 +580,22 @@ export default function ReplayDrill({ scenarios = SCENARIOS }: { scenarios?: Sce
             You&rsquo;re in. One candle at a time.
           </h2>
           <p className="mt-1 text-sm text-muted">
-            The stop and target will close it for you. Press Next (or the right arrow) to see each day.
+            {intraday
+              ? "The stop and target will close it for you, and if neither does, the 16:00 bell will. Press Next (or the right arrow) to see each 5-minute candle."
+              : "The stop and target will close it for you. Press Next (or the right arrow) to see each day."}
           </p>
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3" aria-live="polite">
-            <Stat label="Day" value={`${revealed} of ${FUTURE}`} />
+            {intraday ? (
+              <Stat label="Candle" value={revealed ? `${lastTime} · ${revealed} of ${future}` : `— · 0 of ${future}`} />
+            ) : (
+              <Stat label="Day" value={`${revealed} of ${future}`} />
+            )}
             <Stat label="Open result" value={revealed ? rText(nowR) : "—"} tone={revealed ? signTone(Number(nowR.toFixed(2))) : "plain"} />
             <Stat label="In dollars" value={revealed && live?.risk ? usd0(nowR * live.risk) : "—"} tone={revealed ? signTone(Number(nowR.toFixed(2))) : "plain"} />
           </div>
           <div className="mt-5 flex flex-wrap gap-2">
             <button type="button" onClick={() => { setPlaying(false); step(); }} className="rounded-xl bg-accent px-5 py-2.5 font-medium text-bg">
-              Next day &rarr;
+              Next {words.step} &rarr;
             </button>
             <button type="button" onClick={() => setPlaying((p) => !p)} aria-pressed={playing} className="rounded-xl border border-border px-5 py-2.5 font-medium transition-colors hover:border-accent hover:text-accent">
               {playing ? "Pause" : "Play"}
@@ -483,7 +611,7 @@ export default function ReplayDrill({ scenarios = SCENARIOS }: { scenarios?: Sce
       {phase === "review" && (quickMark || result) && (
         <section className="mt-6" aria-labelledby="review-heading">
           <h2 id="review-heading" ref={headingRef} tabIndex={-1} className="font-display text-xl font-semibold outline-none">
-            {(quickMark ?? result!.marks[0]).headline}
+            {ordered[0].headline}
           </h2>
 
           {result?.outcome && (
@@ -494,12 +622,15 @@ export default function ReplayDrill({ scenarios = SCENARIOS }: { scenarios?: Sce
               </span>
               <span className="text-sm text-muted">
                 {" "}
-                · {result.outcome.taken.exit.kind === "stop" ? "stopped out" : result.outcome.taken.exit.kind === "target" ? "target hit" : result.outcome.taken.exit.kind === "manual" ? "closed by hand" : "closed at the last day shown"}
+                · {exitText}
                 {result.outcome.taken.exit.gapped &&
                   (result.outcome.taken.exit.kind === "target"
-                    ? ", and the price jumped past your target overnight, so the fill was better than planned"
-                    : ", and the price jumped past your stop overnight, so the fill was worse than planned")}
-                {result.outcome.taken.exit.ambiguous && " (that day touched both levels; we count the stop, because a daily candle can’t say which came first)"}
+                    ? `, and the price jumped past your target ${between}, so the fill was better than planned`
+                    : `, and the price jumped past your stop ${between}, so the fill was worse than planned`)}
+                {result.outcome.taken.exit.ambiguous &&
+                  (intraday
+                    ? " (that candle touched both levels; we count the stop, because a candle can’t say which came first)"
+                    : " (that day touched both levels; we count the stop, because a daily candle can’t say which came first)")}
               </span>
             </p>
           )}
@@ -508,7 +639,7 @@ export default function ReplayDrill({ scenarios = SCENARIOS }: { scenarios?: Sce
           )}
 
           <ul className="mt-4 space-y-3">
-            {(quickMark ? [quickMark] : result!.marks).map((m, i) => (
+            {ordered.map((m, i) => (
               <li key={m.skill + i} className={`rounded-xl border px-4 py-3 ${m.correct ? "border-buy/40 bg-buy/5" : "border-sell/40 bg-sell/5"}`}>
                 <p className="font-medium">
                   <span aria-hidden className={m.correct ? "text-buy" : "text-sell"}>{m.correct ? "✓ " : "✗ "}</span>
@@ -522,16 +653,23 @@ export default function ReplayDrill({ scenarios = SCENARIOS }: { scenarios?: Sce
 
           {result?.ruleTrade && (
             <p className="mt-4 text-sm text-muted">
-              The rule&rsquo;s own trade ({s.answer.kind === "pullback" && s.answer.direction === "short" ? "stop above the bounce" : "stop under the dip"}, target at twice the risk) finished at{" "}
+              The rule&rsquo;s own trade ({s.answer.kind === "pullback" && s.answer.direction === "short" ? "stop above the bounce" : "stop under the dip"}, target at twice the risk{intraday ? ", out by the close" : ""}) finished at{" "}
               <strong className={result.ruleTrade.r >= 0 ? "text-buy" : "text-sell"}>{rText(result.ruleTrade.r)}</strong>. Dashed lines on the chart.
             </p>
           )}
 
           <div className="mt-4 rounded-xl border border-border bg-surface-2 px-4 py-3 text-sm text-muted">
-            <p>
-              This was the &ldquo;{s.regimeLabel}&rdquo; practice market. Traded its own way through all of this practice data, one trade at a time, the pullback rule took{" "}
-              {record.trades} trades: {record.wins} won and it averaged {rText(record.averageR)} a trade.
-            </p>
+            {intraday ? (
+              <p>
+                That session was a practice day of this kind: {s.regimeLabel.toLowerCase()}. Traded its own way through every 5-minute practice session, one trade at a time and always out by the close, the pullback rule took{" "}
+                {record.trades} trades: {record.wins} won and it averaged {rText(record.averageR)} a trade.
+              </p>
+            ) : (
+              <p>
+                This was the &ldquo;{s.regimeLabel}&rdquo; practice market. Traded its own way through all of this practice data, one trade at a time, the pullback rule took{" "}
+                {record.trades} trades: {record.wins} won and it averaged {rText(record.averageR)} a trade.
+              </p>
+            )}
             <p className="mt-1">
               That is a small sample from made-up prices. It shows what a written rule with a fixed plan looks like over many trades — not that this one works on a real market.
             </p>

@@ -81,8 +81,16 @@ export default function SkillPanel({
       )}
       {showLink && (
         <p className="mt-4 text-sm">
-          <Link href="/drills/replay/" className="text-accent underline underline-offset-4">
-            {any ? "Keep practising in the replay drill" : "Start the replay drill"} &rarr;
+          <Link
+            href={weakest ? `/drills/replay/?skill=${weakest.id}` : "/drills/replay/"}
+            className="text-accent underline underline-offset-4"
+          >
+            {weakest
+              ? `Practise ${weakest.label.toLowerCase()} in the replay drill`
+              : any
+                ? "Keep practising in the replay drill"
+                : "Start the replay drill"}{" "}
+            &rarr;
           </Link>
         </p>
       )}

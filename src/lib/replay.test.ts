@@ -108,3 +108,18 @@ describe("a whole replay", () => {
     expect(() => replay(bars, { ...long, stop: 101 })).toThrow(/stop/i);
   });
 });
+
+describe("a day trade is out by the close", () => {
+  const day = [bar(100, 101, 99.5, 100.5), bar(100.5, 102, 100, 101.5)];
+
+  it("closes at the last candle's close and calls it the bell, not running out of chart", () => {
+    const r = replay(day, long, { closeAtBell: true });
+    expect(r.exit).toEqual({ kind: "bell", price: 101.5, bar: 1, gapped: false, ambiguous: false });
+    expect(r.r).toBeCloseTo(0.75, 10); // (101.5 − 100) / 2
+  });
+
+  it("still lets a stop, a target or a hand exit end it first", () => {
+    expect(replay([bar(100, 100, 97.5, 98), ...day], long, { closeAtBell: true }).exit.kind).toBe("stop");
+    expect(replay(day, long, { closeAtBell: true, exitAt: 0 }).exit.kind).toBe("manual");
+  });
+});
