@@ -325,10 +325,9 @@ export default function TradeForm() {
 
           </div>
           <p className="mt-3 text-xs text-muted">
-            The picture never leaves your computer — the reading happens on your
-            own device, because there is no server behind this page. It reads the
-            text printed on the image; it cannot see the chart itself or judge
-            the trade, so you confirm which number was which.
+            The picture is saved in this browser only. It is sent somewhere only if you
+            ask for it to be read above, and then straight to the provider you chose, on
+            your own key. Whatever it reads, you confirm each number before it is used.
           </p>
         </section>
 

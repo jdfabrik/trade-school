@@ -55,9 +55,10 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   anthropic: {
     id: "anthropic",
     label: "Anthropic",
-    model: "claude-haiku-4-5-20251001",
+    model: "claude-haiku-5-5",
     keyUrl: "https://console.anthropic.com/settings/keys",
-    price: { input: 1, output: 5 },
+    // Up to 100K-token prompts, which a downscaled chart always is.
+    price: { input: 0.1, output: 0.5 },
     keyLooksLike: /^sk-ant-[A-Za-z0-9_-]{20,}$/,
   },
 };
@@ -223,41 +224,82 @@ async function callOpenAI(key: string, model: string, image: PreparedImage) {
   };
 }
 
+/**
+ * Haiku 5.5 thinks before it answers, so the reply can begin with thinking
+ * blocks, and that thinking shares the token limit with the JSON. Effort is set
+ * low (reading printed numbers needs little reasoning) and the limit leaves room
+ * for both. A refusal comes back as a normal 200, so it is checked before the
+ * content is read. The SDK is loaded only when a trader actually asks for a read.
+ */
 async function callAnthropic(key: string, model: string, image: PreparedImage) {
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": key,
-      "anthropic-version": "2023-06-01",
-      "anthropic-dangerous-direct-browser-access": "true",
-    },
-    body: JSON.stringify({
+  const { default: Anthropic } = await import("@anthropic-ai/sdk");
+  // The key is the trader's own, typed into this tab; there is no server to hide it on.
+  // baseURL is pinned so no build-time setting can send a trader's key anywhere else.
+  const client = new Anthropic({
+    apiKey: key,
+    authToken: null,
+    baseURL: "https://api.anthropic.com",
+    dangerouslyAllowBrowser: true,
+    maxRetries: 1,
+  });
+  let msg;
+  try {
+    msg = await client.messages.create({
       model,
-      max_tokens: 1500,
+      max_tokens: 8000,
+      output_config: { effort: "low" },
       messages: [
         {
           role: "user",
           content: [
             {
               type: "image",
-              source: { type: "base64", media_type: image.mediaType, data: image.base64 },
+              source: {
+                type: "base64",
+                media_type: image.mediaType as "image/jpeg" | "image/png" | "image/webp" | "image/gif",
+                data: image.base64,
+              },
             },
             { type: "text", text: INSTRUCTIONS },
           ],
         },
       ],
-    }),
-  });
-  if (!res.ok) throw new Error(await describeHttpError(res, "Anthropic"));
-  const json = await res.json();
+    });
+  } catch (error) {
+    throw new Error(describeAnthropicError(error, Anthropic));
+  }
+  if (msg.stop_reason === "refusal") {
+    throw new Error(
+      "Anthropic's model declined to read this image. Nothing was extracted — fill the trade in by hand.",
+    );
+  }
+  if (msg.stop_reason === "max_tokens") {
+    throw new Error("The reply was cut off before it finished, so none of it was used. Try again.");
+  }
   return {
-    text: json.content?.map((c: { text?: string }) => c.text ?? "").join("") ?? "",
-    usage: {
-      inputTokens: json.usage?.input_tokens ?? 0,
-      outputTokens: json.usage?.output_tokens ?? 0,
-    },
+    text: msg.content.map((b) => (b.type === "text" ? b.text : "")).join(""),
+    usage: { inputTokens: msg.usage.input_tokens, outputTokens: msg.usage.output_tokens },
   };
+}
+
+function describeAnthropicError(
+  error: unknown,
+  Anthropic: typeof import("@anthropic-ai/sdk").default,
+): string {
+  const detail = error instanceof Error ? error.message : "";
+  if (error instanceof Anthropic.AuthenticationError)
+    return "Anthropic rejected that key. Check you pasted all of it.";
+  if (error instanceof Anthropic.RateLimitError)
+    return `Anthropic says you are over your rate limit. Wait a minute and try again.`;
+  if (error instanceof Anthropic.APIConnectionError)
+    return "Could not reach Anthropic. Check your connection, or whether something is blocking the request.";
+  if (error instanceof Anthropic.APIError) {
+    if (/credit balance/i.test(detail))
+      return "Your Anthropic account is out of credit. Add some under Billing in the Anthropic Console.";
+    if ((error.status ?? 0) >= 500) return "Anthropic had a server problem. Try again in a moment.";
+    return `Anthropic refused the request (${error.status}). ${detail}`.trim();
+  }
+  return `Anthropic could not be asked. ${detail}`.trim();
 }
 
 async function describeHttpError(res: Response, label: string): Promise<string> {

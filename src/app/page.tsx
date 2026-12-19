@@ -266,8 +266,9 @@ export default function Home() {
           </h2>
           <p className="mt-2 max-w-2xl text-muted">
             There is no account, no sign-up and no server. Your trades and your
-            screenshots are saved in this browser only, and nothing is uploaded
-            anywhere. That also means they do not follow you to another device,
+            screenshots are saved in this browser only. Nothing is uploaded unless you
+            ask the AI reader to read a screenshot, and then it goes straight to the
+            provider you chose, on your own key. That also means they do not follow you to another device,
             and clearing your browser data deletes them.
           </p>
         </div>

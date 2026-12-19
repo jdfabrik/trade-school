@@ -222,3 +222,13 @@ describe("what the form refuses to do", () => {
     expect(window.localStorage.getItem("ts:account:v1")).toBeTruthy();
   });
 });
+
+describe("what the form says about the screenshot", () => {
+  it("does not claim the picture never leaves the computer, since the AI reader sends it", () => {
+    render(<TradeForm />);
+    const text = document.body.textContent ?? "";
+    expect(text).not.toMatch(/never leaves your computer/i);
+    expect(text).not.toMatch(/reading happens on your\s+own device/i);
+    expect(text).toMatch(/only if you ask/i);
+  });
+});
