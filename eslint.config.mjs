@@ -15,10 +15,8 @@ const eslintConfig = defineConfig([
     // Browser-only audit harness, pasted into the console by hand. Not part of
     // the app, not bundled, and written for a plain browser rather than Next.
     "test-fixtures/**",
-    // Vendored, minified third-party recogniser. Not our code to lint.
-    "public/ocr/**",
-    // Cloudflare's generated build output for the reader Worker.
-    "reader/.wrangler/**",
+    // The picture reader's files, copied in from packages at build time.
+    "public/reader/**",
   ]),
 ]);
 

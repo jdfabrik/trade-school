@@ -14,19 +14,37 @@ gamble, because gambling works often enough to feel like skill. The test
 `"an identical trade grades the same whether it won or lost"` in
 `src/lib/grade.test.ts` is the one that must never be weakened.
 
-## D2 — The site does not read the screenshot, and says so
+## D2 — The site reads the chart picture on the trader's own device (Dec 2026)
 
-There is no server and no vision model here, so a chart image cannot be analysed.
-Rather than imply otherwise, the trader types the numbers and the screenshot is
-stored as their own record. Every page that mentions the image states this plainly.
+Replaces the original D2 ("the site does not read the screenshot") and two later
+designs that needed a paid AI account: the trader's own key, then a server holding
+the owner's. James asked for a picture in and a grade out with no key and no
+set-up, so the reader runs in the browser: two small open-source text models
+(PP-OCRv4) under `src/lib/chartReader/`, about 18 MB to download once. The older
+code is in git at `3590bd9`.
 
-Claiming to grade a chart image would be the single most dishonest thing this site
-could do, and a beginner would have no way to catch it.
+What makes it trustworthy is not the models, it is the cross-check. The labels
+down the side of a chart give the price at every height, so a printed price is
+compared with where its line sits. When they disagree the number is shown as
+doubtful, never as read. The lines are then drawn on the trader's own picture, and
+nothing reaches the trade until they say the lines are right.
+
+Buy or sell is never worked out from the stop: "is the stop on the right side" could
+then never be answered no.
+
+Measured on 168 charts drawn by TradingView's open-source chart engine, with exact
+answers known (`test-fixtures/render-platform.mjs`): of 420 prices, 412 read right,
+none stated plainly and wrong, none invented; the rest were missed or flagged. The
+last 42 charts were scored once, after the code was final. Twelve are in the test
+suite. It has also read the price scale of one real TradingView page correctly.
+What that does not cover: broker apps with their own look, and photographs of a
+screen.
 
 ## D3 — Everything stays in the trader's browser
 
-Trades go in `localStorage`, screenshots in IndexedDB. No account, no server, no
-upload. Because the site is a static export, that is a property of how it is built
+Trades go in `localStorage`, chart pictures in IndexedDB. No account, no server, no
+upload: the reader's files are served by this site, and a test fails if any other
+part of the code gains a way to send something. Because the site is a static export, that is a property of how it is built
 rather than a promise someone is asked to trust.
 
 The cost is stated wherever it matters: clearing browser data deletes the journal,
@@ -86,3 +104,18 @@ storage patterns and test setup, and replaced all content. Because stray referen
 would be a real defect in a beginner's trading site, two things guard against them:
 a regex test over all content, and a dedicated copy reviewer that read every page
 looking for developer language in user-facing text.
+
+## D10 — Practice is spaced, mixed and short (Dec 2026)
+
+"Today's five" brings a question back after 1, 2, 5, 12, 30 then 60 days, further out
+each time it is right and tomorrow when it is wrong, and mixes topics. Spacing has
+the strongest evidence of any study habit (a 2020 meta-analysis of 29 studies puts
+spaced against massed retrieval practice at g = 0.74). There is no streak to lose:
+a trader who feels they must do something every day is learning to overtrade.
+
+No independent study was found showing that chart replay alone makes better traders,
+so the site does not claim it.
+
+## D11 — The trades on the home page lose as often as they win (Dec 2026)
+
+A sound plan wins on two of the four and loses on two, and a test holds it to that.

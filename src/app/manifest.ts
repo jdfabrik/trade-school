@@ -8,7 +8,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Trade School",
     short_name: "Trade School",
     description:
-      "Training for new day traders: log trades with a screenshot and get graded on your process.",
+      "Free practice for new day traders: get your chart graded, replay trades and drill the decisions.",
     start_url: "/",
     display: "standalone",
     background_color: "#0c0d10",

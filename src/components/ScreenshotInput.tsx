@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   ACCEPTED_TYPES,
   MAX_SHOT_BYTES,
@@ -33,9 +33,12 @@ function sizeLabel(bytes: number): string {
 export default function ScreenshotInput({
   value,
   onChange,
+  onFile,
 }: {
   value: string | null;
   onChange: (id: string | null) => void;
+  /** The picture itself, the moment it is chosen and whether or not it can be saved. */
+  onFile?: (file: Blob | null) => void;
 }) {
   const inputId = useId();
   const noteId = useId();
@@ -43,6 +46,8 @@ export default function ScreenshotInput({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
+  // Saving takes a moment; only the picture chosen last may win.
+  const latest = useRef(0);
 
   /* Revoking on every change to `preview` covers replacement and unmount in one
      line. Without it a long journalling session quietly holds every image it
@@ -57,26 +62,42 @@ export default function ScreenshotInput({
 
   async function take(file: File | undefined | null) {
     if (!file) return;
+    const turn = ++latest.current;
     setError(null);
     setBusy(true);
+    // The earlier picture goes now, not once this one is saved: if saving
+    // fails, it must not stay attached to prices read from this one.
+    if (value) {
+      void deleteShot(value);
+      onChange(null);
+    }
+    setPreview(null);
+    onFile?.(file);
     try {
       const id = await saveShot(file);
-      if (value) void deleteShot(value);
+      if (turn !== latest.current) {
+        void deleteShot(id);
+        return;
+      }
       setPreview({ id, url: URL.createObjectURL(file), name: file.name, bytes: file.size });
       onChange(id);
     } catch (e) {
+      if (turn !== latest.current) return;
       setError(
         e instanceof Error
           ? e.message
           : "That image could not be saved in this browser.",
       );
     } finally {
-      setBusy(false);
+      if (turn === latest.current) setBusy(false);
     }
   }
 
   function remove() {
+    latest.current += 1;
     if (value) void deleteShot(value);
+    onFile?.(null);
+    setBusy(false);
     setPreview(null);
     setError(null);
     onChange(null);
@@ -160,8 +181,8 @@ export default function ScreenshotInput({
       )}
 
       <p id={noteId} className="mt-2 text-sm text-muted">
-        The image is saved in this browser. It is sent nowhere unless you ask the AI
-        reader to read it. Clearing your browser data deletes it.
+        The picture is read and saved in this browser. It is never sent anywhere.
+        Clearing your browser data deletes it.
       </p>
     </div>
   );

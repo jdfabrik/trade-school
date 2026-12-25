@@ -132,7 +132,7 @@ describe("the form works at all", () => {
 
   it("shows no grade until there is something to grade", () => {
     render(<TradeForm />);
-    expect(screen.getByText(/your grade appears here/i)).toBeTruthy();
+    expect(screen.getByText(/your full grade appears here/i)).toBeTruthy();
   });
 
   it("grades once the numbers are in and the questions are answered", async () => {
@@ -291,21 +291,10 @@ describe("what the form refuses to do", () => {
 });
 
 describe("what the form says about the screenshot", () => {
-  it("does not claim the picture never leaves the computer, since the AI reader sends it", () => {
+  it("says the picture is read here and never sent", () => {
     render(<TradeForm />);
-    const text = document.body.textContent ?? "";
-    expect(text).not.toMatch(/never leaves your computer/i);
-    expect(text).not.toMatch(/reading happens on your\s+own device/i);
-    expect(text).toMatch(/only if you ask/i);
-  });
-  it("does not say the picture goes straight to a provider on the trader's own key", () => {
-    // The site now reads screenshots through its own hosted reader, so the old
-    // sentence about "the provider you chose, on your own key" is no longer true.
-    render(<TradeForm />);
-    const text = document.body.textContent ?? "";
-    expect(text).not.toMatch(/straight to the provider you chose/i);
-    expect(text).toMatch(/only if you ask/i);
-    expect(text).toMatch(/trade school keeps no copy/i);
+    expect(document.body.textContent).toMatch(/never sent anywhere/i);
+    expect(document.body.textContent).not.toMatch(/AI reader|API key|only if you ask/i);
   });
 });
 
@@ -682,12 +671,5 @@ describe("'Something else' has to be named", () => {
     expect(screen.getByText(/traded as: abcd fade/i)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: /save this trade/i }));
     expect(loadTrades()[0].setup).toBe("abcd fade");
-  });
-});
-
-describe("what the form says about the reader", () => {
-  it("does not say the reader needs the trader's own AI account", () => {
-    render(<TradeForm />);
-    expect(document.body.textContent).not.toMatch(/uses your own AI account/i);
   });
 });

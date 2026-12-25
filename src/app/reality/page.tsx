@@ -53,6 +53,28 @@ export default function Reality() {
         </section>
 
         <section>
+          <h3 className="font-display font-semibold">
+            It just got easier to start in the US, which is not the same as safer
+          </h3>
+          <p className="mt-1.5 text-muted">
+            For years an American margin account needed $25,000 before you could
+            day trade often. That rule was replaced on 4 June 2026 with margin
+            limits based on what you hold during the day, and brokers have until
+            20 October 2027 to switch over, so ask yours which rules it is using.
+            The old minimum kept small accounts out. Nothing about the odds on
+            this page changed when it went.{" "}
+            <a
+              href="https://www.finra.org/rules-guidance/notices/26-10"
+              className="text-accent underline underline-offset-4"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              FINRA&rsquo;s notice
+            </a>
+          </p>
+        </section>
+
+        <section>
           <h3 className="font-display font-semibold">The feedback lies to you</h3>
           <p className="mt-1.5 text-muted">
             In most skills, doing the right thing tends to produce the right

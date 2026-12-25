@@ -21,9 +21,7 @@ import {
   wholeShares,
 } from "@/lib/trade";
 import { SETUP_NAMES } from "@/content/setups";
-import { getShot } from "@/lib/screenshots";
-import ScreenshotReader from "@/components/ScreenshotReader";
-import type { ExtractedField } from "@/lib/extraction";
+import PictureGrade, { type PicturePlan } from "@/components/PictureGrade";
 import type { Trade } from "@/lib/trade";
 
 /* ------------------------------ small pieces ------------------------------ */
@@ -244,6 +242,8 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
 
   const [shot, setShot] = useState<string | null>(null);
   const [shotBlob, setShotBlob] = useState<Blob | null>(null);
+  /** Counts pictures chosen, so each new one gets a fresh reading. */
+  const [pictureCount, setPictureCount] = useState(0);
   const [direction, setDirection] = useState<"long" | "short">("long");
   const [entry, setEntry] = useState("");
   const [stop, setStop] = useState("");
@@ -279,11 +279,6 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
   const [tradesToday, setTradesToday] = useState("");
   const [lostEarlier, setLostEarlier] = useState("");
   const [minutesSince, setMinutesSince] = useState("");
-
-  // The screenshot the trader most recently chose. Reading one back from
-  // storage is asynchronous, so picking A then B quickly can resolve B first;
-  // a late answer for A must not replace B's image.
-  const wantedShot = useRef<string | null>(null);
 
   const [saved, setSaved] = useState<Trade | null>(null);
 
@@ -477,6 +472,23 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function choosePicture(file: Blob | null) {
+    setShotBlob(file);
+    setPictureCount((n) => n + 1);
+  }
+
+  /** The trader has checked these against the lines on their own chart. */
+  function fillFromPicture(plan: PicturePlan) {
+    setDirection(plan.direction);
+    setEntry(plan.entry);
+    setStop(plan.stop ?? "");
+    setNoStop(plan.stop === null);
+    setTarget(plan.target ?? "");
+    setNoTarget(plan.target === null);
+    if (plan.size) setSize(plan.size);
+    if (plan.symbol) setSymbol(plan.symbol);
+  }
+
   function again() {
     onAnother();
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -531,83 +543,35 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
   return (
     <div className="grid gap-8 lg:grid-cols-[1fr_22rem] lg:items-start">
       <div>
-        {/* 1. the screenshot */}
+        {/* 1. the picture */}
         <section className="card p-5">
           <h2 className="font-display text-lg font-semibold">
-            1. Drop in your chart screenshot
+            1. Drop in your chart
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Mainly so that in a month you can still see what the trade actually
-            looked like — a journal of numbers without pictures is much harder to
-            learn from. If you want the numbers read off it for you, there is an
-            option below that does that, and you check each one before it is used.
+            A screenshot from any charting platform. The site reads the prices,
+            draws your trade back onto the chart, and grades the plan.
           </p>
           <div className="mt-4">
-            <ScreenshotInput
-              value={shot}
-              onChange={(id) => {
-                wantedShot.current = id;
-                setShot(id);
-                // never leave the previous image in the reader while the new
-                // one loads
-                setShotBlob(null);
-                if (!id) return;
-                // kept so the reader below can send it, if the trader asks it to
-                getShot(id)
-                  .then((stored) => {
-                    // an answer for an image the trader has since replaced
-                    if (wantedShot.current !== id) return;
-                    setShotBlob(stored?.blob ?? null);
-                  })
-                  .catch(() => {
-                    /* no image to read; the trade still logs without it */
-                  });
-              }}
-            />
-
-            <ScreenshotReader
-              blob={shotBlob}
-              onUse={(values: Partial<Record<ExtractedField, string>>) => {
-                // Only the fields the trader ticked, and each still lands in a
-                // normal input they can edit before anything is graded.
-                if (values.entry !== undefined) setEntry(values.entry);
-                if (values.stop !== undefined) {
-                  setStop(values.stop);
-                  setNoStop(false);
-                }
-                if (values.target !== undefined) {
-                  setTarget(values.target);
-                  setNoTarget(false);
-                }
-                if (values.exit !== undefined) {
-                  setExit(values.exit);
-                  setStillIn(false);
-                }
-                if (values.size !== undefined) setSize(values.size);
-                if (values.symbol !== undefined) {
-                  setSymbol(values.symbol);
-                  setShowMore(true);
-                }
-                if (values.direction === "long" || values.direction === "short") {
-                  setDirection(values.direction);
-                }
-              }}
-            />
-
+            <ScreenshotInput value={shot} onChange={setShot} onFile={choosePicture} />
+            {shotBlob && (
+              <PictureGrade
+                key={pictureCount}
+                blob={shotBlob}
+                rules={rules}
+                accountSize={accountSize}
+                onUse={fillFromPicture}
+              />
+            )}
           </div>
-          <p className="mt-3 text-xs text-muted">
-            The picture is saved in this browser only. It is sent to be read only if
-            you ask above, and Trade School keeps no copy. Whatever it reads, you
-            confirm each number before it is used.
-          </p>
         </section>
 
         {/* 2. the numbers */}
         <section className="card mt-5 p-5">
           <h2 className="font-display text-lg font-semibold">2. The numbers</h2>
           <p className="mt-1 text-sm text-muted">
-            Six things, plus your costs if you know them. Read them off your
-            chart or your broker.
+            Anything your picture gave is already filled in. Add the rest from
+            your broker.
           </p>
 
           <div className="mt-4">
@@ -1167,7 +1131,7 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
           </>
         ) : (
           <div className="card p-5">
-            <h2 className="font-display text-lg font-semibold">Your grade appears here</h2>
+            <h2 className="font-display text-lg font-semibold">Your full grade appears here</h2>
             <p className="mt-2 text-sm text-muted">
               It scores the decisions you made, not whether the trade made money —
               those are two separate results, and treating them as one is how a

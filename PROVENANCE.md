@@ -63,9 +63,12 @@ The instrument names in the monthly practice data are Z-prefixed invented names
 
 ## What the site does not do
 
-It does not read your screenshot. There is no server and no image analysis here;
-the trader types the numbers and the site checks the discipline behind them. Every
-page that mentions the screenshot states this.
+It does not send your chart picture anywhere. Pictures are read in your browser by
+two open-source text models, PP-OCRv4 (Apache 2.0, PaddlePaddle) run with ONNX
+Runtime Web (MIT, Microsoft). Their files come from pinned npm packages, are copied
+in at build time, and are served from this site with a notice at `/reader/NOTICE.txt`.
+The test charts in `test-fixtures/platform/` were drawn with TradingView's Lightweight
+Charts (Apache 2.0) from made-up prices.
 
 It does not connect to a broker, receive prices, or know anything about your real
 account.

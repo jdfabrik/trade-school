@@ -43,8 +43,9 @@ next-env.d.ts
 # ruflo scratch, not part of the site
 .claude-flow/
 
-# Cloudflare Worker local state and secrets
+# copied from packages at build time (scripts/copy-reader-assets.mjs)
+/public/reader/
+
+# local state from Cloudflare tools, should anyone run them here again
 .wrangler/
-reader/.wrangler/
 .dev.vars*
-reader/.dev.vars*

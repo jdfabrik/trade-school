@@ -3,9 +3,9 @@ import { PageHeader, Shell } from "@/components/ui";
 import TradeForm from "./TradeForm";
 
 export const metadata: Metadata = {
-  title: "Log a trade",
+  title: "Grade a trade",
   description:
-    "Record a real trade — entry, stop, target, size and the reason you took it — and get it graded on the process rather than the profit. Your journal stays in your browser.",
+    "Drop in a chart screenshot and get your trade plan graded in seconds, on your own device. Then add the rest and keep it in a private journal.",
 };
 
 export default function JournalPage() {
@@ -13,8 +13,8 @@ export default function JournalPage() {
     <Shell>
       <PageHeader
         eyebrow="Your journal"
-        title="Log a trade"
-        lede="Drop in a screenshot of your chart and type the prices from it, or have the AI reader fill them in for you to check. You get a grade on the decisions you controlled — the money it made or lost is reported separately, because those are two different results."
+        title="Grade a trade"
+        lede="Drop in a picture of your chart and get your plan graded in seconds. Add the rest to grade the whole trade: how you sized it, timed it and stuck to it. What it made is shown separately, because that is a different question."
       />
       <TradeForm />
     </Shell>

@@ -18,7 +18,7 @@ export default function NotFound() {
           href="/journal/"
           className="rounded-xl border border-border px-5 py-2.5 font-medium transition-colors hover:border-accent hover:text-accent"
         >
-          Log a trade
+          Grade a trade
         </Link>
         <Link
           href="/learn/"

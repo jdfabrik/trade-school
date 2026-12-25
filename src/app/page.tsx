@@ -1,137 +1,51 @@
 import Link from "next/link";
-import { Card, GradePill, Shell } from "@/components/ui";
+import HeroTrade from "@/components/HeroTrade";
+import { HERO_CHARTS } from "@/lib/heroCharts";
+import { Card, Shell } from "@/components/ui";
 import { INTRADAY_SCENARIOS } from "@/lib/scenarios";
 import { LESSONS } from "@/content/lessons";
-import { QUESTIONS } from "@/content/questions";
 import { GLOSSARY } from "@/content/glossary";
 import { TOOLS } from "@/content/tools";
-
-const STEPS = [
-  {
-    n: "1",
-    title: "Take the trade, screenshot the chart",
-    body: "Trade on paper or at a size where the money does not matter. Save a picture of the chart the moment you take it, before you know how it turns out.",
-  },
-  {
-    n: "2",
-    title: "Log what you planned",
-    body: "Entry, stop, target, size, and how big the account was. You type the numbers yourself — the site reads those, never the picture — so the plan is on record before the market answers.",
-  },
-  {
-    n: "3",
-    title: "Get a grade on the decisions",
-    body: "A letter for the process, a separate line for the money, and a short list of what to do differently on the next one.",
-  },
-];
 
 export default function Home() {
   return (
     <>
       <section className="border-b border-border bg-surface">
-        <div className="mx-auto max-w-6xl px-4 py-16 sm:py-24">
-          <p className="mb-3 font-mono text-xs uppercase tracking-widest text-accent">
-            Practice for new day traders
-          </p>
-          <h1 className="max-w-3xl text-4xl font-bold leading-[1.1] sm:text-6xl">
-            You get graded on how you traded, not on what you made.
-          </h1>
-          <p className="mt-5 max-w-2xl text-lg text-muted">
-            Log your own real trades — entry, stop, target, size, and a
-            screenshot of your chart. This site checks the decisions you
-            controlled: how much you risked, where the stop went, whether the
-            reward was worth it, whether you followed your own plan. Whether the
-            trade made money is reported next to the grade, never inside it.
-          </p>
-
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Link
-              href="/drills/replay/"
-              className="rounded-xl bg-accent px-5 py-3 font-medium text-bg transition-opacity hover:opacity-90"
-            >
-              Start a five-minute practice
-            </Link>
-            <Link
-              href="/journal/"
-              className="rounded-xl border border-border px-5 py-3 font-medium transition-colors hover:border-accent hover:text-accent"
-            >
-              Log a trade
-            </Link>
-            <Link
-              href="/learn/"
-              className="rounded-xl border border-border px-5 py-3 font-medium transition-colors hover:border-accent hover:text-accent"
-            >
-              Start with the lessons
-            </Link>
+        <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:py-16 lg:grid-cols-[1fr_1.05fr] lg:items-center">
+          <div>
+            <h1 className="text-4xl font-bold leading-[1.08] sm:text-5xl xl:text-6xl">
+              Get graded on how you trade, not what you make.
+            </h1>
+            <p className="mt-5 max-w-xl text-lg text-muted">
+              Drop in a picture of your chart. It reads your entry, stop and
+              target and grades the plan in seconds. Free, no account, and the
+              picture never leaves your device.
+            </p>
+            <div className="mt-7 flex flex-wrap gap-3">
+              <Link
+                href="/journal/"
+                className="rounded-xl bg-accent px-5 py-3 font-medium text-bg transition-transform duration-150 ease-out active:scale-[0.97]"
+              >
+                Grade my chart
+              </Link>
+              <Link
+                href="/drills/"
+                className="rounded-xl border border-border px-5 py-3 font-medium transition-colors hover:border-accent hover:text-accent"
+              >
+                Practise first
+              </Link>
+            </div>
+            <p className="mt-4 max-w-xl text-sm text-muted">
+              Never traded? Try the one on this page. Drag the stop and the
+              target, watch the grade, then play it out.
+            </p>
           </div>
-
-          <p className="mt-3 max-w-2xl text-sm text-muted">
-            Never traded? Start with the practice. It walks you through one
-            made-up trade step by step, then gives you a chart of your own:
-            spot the setup, place the stop and target, work out the size, and
-            watch it play out to the closing bell. Nothing to set up and no
-            money involved.
-          </p>
-
-          <dl className="mt-12 grid max-w-2xl grid-cols-2 gap-4 border-t border-border pt-6 text-sm sm:grid-cols-4">
-            <div>
-              <dt className="text-muted">Lessons</dt>
-              <dd className="tabular font-display text-2xl font-bold">
-                {LESSONS.length}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted">Drill questions</dt>
-              <dd className="tabular font-display text-2xl font-bold">
-                {QUESTIONS.length}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted">Calculators</dt>
-              <dd className="tabular font-display text-2xl font-bold">
-                {TOOLS.length}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted">Terms explained</dt>
-              <dd className="tabular font-display text-2xl font-bold">
-                {GLOSSARY.length}
-              </dd>
-            </div>
-          </dl>
+          <HeroTrade charts={HERO_CHARTS} />
         </div>
       </section>
 
       <Shell>
-        <h2 className="font-display text-sm font-semibold uppercase tracking-widest text-muted">
-          How it works
-        </h2>
-        <ol className="mt-4 grid gap-4 sm:grid-cols-3">
-          {STEPS.map((s) => (
-            <li key={s.n} className="card p-5">
-              <span
-                aria-hidden
-                className="tabular inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface-2 font-display font-bold text-accent"
-              >
-                {s.n}
-              </span>
-              <h3 className="mt-3 font-display text-lg font-semibold">
-                {s.title}
-              </h3>
-              <p className="mt-1.5 text-sm text-muted">{s.body}</p>
-            </li>
-          ))}
-        </ol>
-        <p className="mt-4 max-w-2xl text-sm text-muted">
-          The grade comes back as a letter with the reasons behind it, like this
-          one.{" "}
-          <span className="inline-flex translate-y-1 items-center gap-2">
-            <GradePill letter="B" size="sm" />
-          </span>{" "}
-          A B usually means the plan was sound and one habit slipped. The reasons
-          matter more than the letter.
-        </p>
-
-        <section className="mt-16">
+        <section className="mt-4">
           <h2 className="font-display text-2xl font-bold sm:text-3xl">
             Every trade has two results
           </h2>
@@ -225,27 +139,26 @@ export default function Home() {
           </p>
         </section>
 
-        <h2 className="mt-16 font-display text-sm font-semibold uppercase tracking-widest text-muted">
-          What is here
+        <h2 className="mt-16 font-display text-2xl font-bold sm:text-3xl">
+          Get better a few minutes at a time
         </h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Card href="/drills/replay/" title="Replay drill" meta={`${INTRADAY_SCENARIOS.length} day-trade charts`}>
-            A 5-minute chart stops at a decision. Say whether it is a setup,
-            plan the stop, target and size, then play it forward one candle at
-            a time until the closing bell. Half the charts are not setups, and
+            Is it a setup or not? Plan the stop, target and size, then play the
+            day forward one candle at a time. Half the charts are traps, and
             passing on those is the right answer.
+          </Card>
+          <Card href="/drills/candles/" title="Candle lab" meta="Draw it yourself">
+            Draw five minutes of price with your finger and watch the candle it
+            makes. The quickest way to understand a wick.
+          </Card>
+          <Card href="/drills/" title="Today’s five" meta="Three minutes a day">
+            Five mixed questions that come back just as you would start to forget
+            them, including trades that made money and were still bad.
           </Card>
           <Card href="/learn/" title="Learn" meta={`${LESSONS.length} lessons`}>
             Risk, position size, stops, R-multiples, setups and the mistakes
             that end accounts. Plain English, with the arithmetic worked out.
-          </Card>
-          <Card
-            href="/drills/"
-            title="Drills"
-            meta={`${QUESTIONS.length} questions`}
-          >
-            Quick questions, plus trades to judge. Some of them made money and
-            were still badly taken, which is the habit the drill exists to break.
           </Card>
           <Card href="/drills/chart/" title="Chart practice" meta="Markup">
             Mark your entry, stop and target on a chart before you know what
@@ -274,10 +187,9 @@ export default function Home() {
             Your journal stays in your browser
           </h2>
           <p className="mt-2 max-w-2xl text-muted">
-            There is no account and no sign-up. Your trades and your screenshots are
-            saved in this browser only. Nothing is uploaded unless you ask the AI reader
-            to read a screenshot: then that one picture is sent to be read, and Trade
-            School keeps no copy. It also means your journal does not follow you to
+            There is no account and no sign-up. Your trades and pictures are saved in
+            this browser, and pictures are read on your own device, so nothing you
+            enter is sent anywhere. It also means your journal does not follow you to
             another device, and clearing your browser data deletes it.
           </p>
         </div>

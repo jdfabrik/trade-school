@@ -11,8 +11,12 @@ const KEY = "ts:progress:v1";
 export interface QuestionRecord {
   attempts: number;
   correct: number;
-  /** ISO date of the last attempt. */
+  /** The trader's own date of the last attempt, YYYY-MM-DD. */
   last: string;
+  /** How many times running it has been right, which sets how long until it is due. */
+  run?: number;
+  /** The last week of days it was answered on, so today does not erase yesterday. */
+  days?: string[];
 }
 
 export type Progress = Record<string, QuestionRecord>;
@@ -36,13 +40,25 @@ function save(progress: Progress): void {
   }
 }
 
+/** The date where the trader is. The UTC one turns over mid-evening in America. */
+export function today(now = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+
 export function recordAnswer(id: string, correct: boolean): Progress {
   const progress = loadProgress();
   const prior = progress[id] ?? { attempts: 0, correct: 0, last: "" };
+  const now = today();
+  // Repeating it the same day is not remembering it: only the first answer of a
+  // day can push it further out. A miss always brings it back.
+  const run = !correct ? 0 : prior.last === now ? (prior.run ?? 0) : (prior.run ?? 0) + 1;
   progress[id] = {
     attempts: prior.attempts + 1,
     correct: prior.correct + (correct ? 1 : 0),
-    last: new Date().toISOString().slice(0, 10),
+    last: now,
+    run,
+    days: [...new Set([...(prior.days ?? (prior.last ? [prior.last] : [])), now])].slice(-7),
   };
   save(progress);
   return progress;
@@ -63,13 +79,14 @@ export function accuracy(record?: QuestionRecord): number | null {
 }
 
 /**
- * Weakest first: anything answered wrong at least once, ordered by how often it
- * has been missed. Questions never attempted are not "weak", they are unseen.
+ * Weakest first: anything missed at least as often as it has been got right,
+ * ordered by how often it has been missed. Questions never attempted are not
+ * "weak", they are unseen.
  */
 export function weakest(progress: Progress, limit = 50): string[] {
   return Object.entries(progress)
     .map(([id, r]) => ({ id, missed: r.attempts - r.correct, attempts: r.attempts }))
-    .filter((x) => x.missed > 0)
+    .filter((x) => x.missed > 0 && x.missed * 2 >= x.attempts)
     .sort((a, b) => b.missed - a.missed || b.attempts - a.attempts)
     .slice(0, limit)
     .map((x) => x.id);

@@ -1,0 +1,326 @@
+[
+ {
+  "name": "set2-000-titles",
+  "symbol": "TSLA",
+  "w": 1280,
+  "h": 720,
+  "dpr": 1,
+  "dark": false,
+  "deg": "none",
+  "kind": "titles",
+  "dec": 2,
+  "direction": null,
+  "entry": 244.74,
+  "stop": 243.87,
+  "target": 245.47,
+  "size": null,
+  "scale": [
+   [
+    0.5761514271891619,
+    244.74
+   ],
+   [
+    0.6609276729559741,
+    243.87
+   ]
+  ],
+  "px": 0.014253206454282191
+ },
+ {
+  "name": "set2-001-position",
+  "symbol": "SPY",
+  "w": 1440,
+  "h": 820,
+  "dpr": 2,
+  "dark": true,
+  "deg": "none",
+  "kind": "position",
+  "dec": 2,
+  "direction": "long",
+  "entry": 506.86,
+  "stop": 503.95,
+  "target": 511.51,
+  "size": null,
+  "scale": [
+   [
+    0.5717477407443391,
+    506.86
+   ],
+   [
+    0.7282334078320876,
+    503.95
+   ]
+  ],
+  "px": 0.02267799060354167
+ },
+ {
+  "name": "set2-002-lefttags",
+  "symbol": "TSLA",
+  "w": 900,
+  "h": 480,
+  "dpr": 1,
+  "dark": true,
+  "deg": "none",
+  "kind": "lefttags",
+  "dec": 2,
+  "direction": null,
+  "entry": 242.46,
+  "stop": 241.75,
+  "target": 243.51,
+  "size": null,
+  "scale": [
+   [
+    0.6110722610722598,
+    242.46
+   ],
+   [
+    0.774194347319347,
+    241.75
+   ]
+  ],
+  "px": 0.009067850348763522
+ },
+ {
+  "name": "set2-003-panel",
+  "symbol": "NQ1!",
+  "w": 1100,
+  "h": 640,
+  "dpr": 1.5,
+  "dark": true,
+  "deg": "shrink55",
+  "kind": "panel",
+  "dec": 2,
+  "direction": "long",
+  "entry": 18476.42,
+  "stop": 18342.83,
+  "target": 18761.04,
+  "size": 50,
+  "scale": [
+   [
+    0.5393941749395597,
+    18476.42
+   ],
+   [
+    0.7028000505989447,
+    18342.83
+   ]
+  ],
+  "px": 1.2773982218062678
+ },
+ {
+  "name": "set2-004-none",
+  "symbol": "NQ1!",
+  "w": 390,
+  "h": 640,
+  "dpr": 3,
+  "dark": false,
+  "deg": "none",
+  "kind": "none",
+  "dec": 2,
+  "direction": null,
+  "entry": null,
+  "stop": null,
+  "target": null,
+  "size": null,
+  "scale": [
+   [
+    0.42636325910931594,
+    18201.25
+   ],
+   [
+    0.5634585863697705,
+    18163.22
+   ]
+  ],
+  "px": 0.43343472157229773
+ },
+ {
+  "name": "set2-005-position",
+  "symbol": "BTCUSD",
+  "w": 414,
+  "h": 560,
+  "dpr": 2,
+  "dark": true,
+  "deg": "none",
+  "kind": "position",
+  "dec": 1,
+  "direction": "long",
+  "entry": 61504.1,
+  "stop": 61391.4,
+  "target": 61616.8,
+  "size": null,
+  "scale": [
+   [
+    0.5337256763170376,
+    61504.1
+   ],
+   [
+    0.6519731846226827,
+    61391.4
+   ]
+  ],
+  "px": 1.7019386106623533
+ },
+ {
+  "name": "set2-010-panel",
+  "symbol": "SPY",
+  "w": 390,
+  "h": 640,
+  "dpr": 3,
+  "dark": false,
+  "deg": "none",
+  "kind": "panel",
+  "dec": 2,
+  "direction": "long",
+  "entry": 510.69,
+  "stop": 509.96,
+  "target": 512.4,
+  "size": 150,
+  "scale": [
+   [
+    0.5021810493119301,
+    510.69
+   ],
+   [
+    0.6139936926605565,
+    509.96
+   ]
+  ],
+  "px": 0.010201216658867602
+ },
+ {
+  "name": "set2-013-titles",
+  "symbol": "AMD",
+  "w": 1440,
+  "h": 820,
+  "dpr": 2,
+  "dark": false,
+  "deg": "none",
+  "kind": "titles",
+  "dec": 2,
+  "direction": null,
+  "entry": 97.74,
+  "stop": 97.49,
+  "target": 97.97,
+  "size": null,
+  "scale": [
+   [
+    0.44203201219512434,
+    97.74
+   ],
+   [
+    0.5474817073170759,
+    97.49
+   ]
+  ],
+  "px": 0.002891217925551129
+ },
+ {
+  "name": "set2-017-panel",
+  "symbol": "TSLA",
+  "w": 414,
+  "h": 560,
+  "dpr": 2,
+  "dark": false,
+  "deg": "shrink70",
+  "kind": "panel",
+  "dec": 2,
+  "direction": "short",
+  "entry": 242.91,
+  "stop": 243.22,
+  "target": 242.32,
+  "size": 150,
+  "scale": [
+   [
+    0.5513526340768875,
+    242.91
+   ],
+   [
+    0.48304817275747586,
+    243.22
+   ]
+  ],
+  "px": 0.008104469574582706
+ },
+ {
+  "name": "set2-033-position",
+  "symbol": "AMD",
+  "w": 1100,
+  "h": 640,
+  "dpr": 1.5,
+  "dark": true,
+  "deg": "shrink55",
+  "kind": "position",
+  "dec": 2,
+  "direction": "long",
+  "entry": 98.27,
+  "stop": 97.8,
+  "target": 99.13,
+  "size": null,
+  "scale": [
+   [
+    0.48130997474747605,
+    98.27
+   ],
+   [
+    0.6398311237373755,
+    97.8
+   ]
+  ],
+  "px": 0.004632662611137084
+ },
+ {
+  "name": "set-020-titles",
+  "symbol": "AMD",
+  "w": 900,
+  "h": 480,
+  "dpr": 1,
+  "dark": false,
+  "deg": "shrink55",
+  "kind": "titles",
+  "dec": 2,
+  "direction": null,
+  "entry": 98.18,
+  "stop": 98,
+  "target": 98.41,
+  "size": null,
+  "scale": [
+   [
+    0.5077488425925878,
+    98.18
+   ],
+   [
+    0.5898842592592577,
+    98
+   ]
+  ],
+  "px": 0.004565630944831953
+ },
+ {
+  "name": "set-041-titles",
+  "symbol": "BTCUSD",
+  "w": 414,
+  "h": 560,
+  "dpr": 2,
+  "dark": true,
+  "deg": "shrink55",
+  "kind": "titles",
+  "dec": 1,
+  "direction": null,
+  "entry": 61051.8,
+  "stop": 60938.3,
+  "target": 61212.3,
+  "size": null,
+  "scale": [
+   [
+    0.6069134732565994,
+    61051.8
+   ],
+   [
+    0.749614556533512,
+    60938.3
+   ]
+  ],
+  "px": 1.4203015616585892
+ }
+]

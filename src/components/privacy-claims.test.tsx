@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * Every place that says where a trader's data goes must allow for the one
- * exception: a screenshot they choose to have read is sent to the AI provider
- * they picked. "Nothing is uploaded" with no exception is false.
+ * What the site says about a trader's data has to match what it does. Pictures
+ * are read on the device and nothing is ever sent, so every page must say that
+ * plainly, and nothing may be left over from when a picture could be uploaded.
  */
 import { describe, it, expect, afterEach } from "vitest";
 import { render, cleanup } from "@testing-library/react";
@@ -15,32 +15,25 @@ import { journalStore } from "@/lib/clientStore";
 
 afterEach(cleanup);
 
-const mentionsTheException = (t: string) => /unless you ask|except a screenshot you ask/i.test(t);
-// True only with a trader's own key; the site's own reader is a server in the middle.
-const onlyOwnKey = (t: string) => /straight to the provider you chose|on your own key\./i.test(t);
+const LEFTOVER = /AI reader|API key|unless you ask|except a screenshot|keeps no copy/i;
 
 describe("privacy claims", () => {
-  it("the footer allows for the AI reader", () => {
-    render(<SiteFooter />);
+  it.each([["footer", <SiteFooter key="f" />], ["home page", <Home key="h" />]])("the %s says nothing is sent", (_, page) => {
+    render(page);
     const t = document.body.textContent ?? "";
-    expect(mentionsTheException(t)).toBe(true);
-    expect(onlyOwnKey(t)).toBe(false);
+    expect(t).toMatch(/nothing you\s+enter is sent\s+anywhere/i);
+    expect(t).not.toMatch(LEFTOVER);
   });
-  it("the home page allows for the AI reader", () => {
-    render(<Home />);
-    const t = document.body.textContent ?? "";
-    expect(t).not.toMatch(/nothing is uploaded\s+anywhere\./i);
-    expect(t).not.toMatch(/no sign-up and no server/i);
-    expect(mentionsTheException(t)).toBe(true);
-    expect(onlyOwnKey(t)).toBe(false);
-  });
-  it("the home page does not say everything stays in the browser", () => {
-    // A screenshot the trader asks to have read leaves the browser, so
-    // "everything" is false. The journal is what stays.
-    render(<Home />);
-    const t = document.body.textContent ?? "";
-    expect(t).not.toMatch(/everything stays in your browser/i);
-    expect(t).toMatch(/your journal stays in your browser/i);
+  it("no page or component can send anything a trader enters", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const files = (readdirSync("src", { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f));
+    const sends = files.filter((f) => /\bfetch\s*\(|XMLHttpRequest|sendBeacon|new WebSocket/.test(readFileSync(`src/${f}`, "utf8")));
+    // the reader downloads its own files from this site, and that is all
+    expect(sends).toEqual(["lib/chartReader/worker.ts"]);
+    // and there it is one plain download: an address, and nothing to go with it
+    const worker = readFileSync("src/lib/chartReader/worker.ts", "utf8");
+    expect(worker.match(/\bfetch\s*\([^)]*\)/g)).toEqual(["fetch(url)"]);
+    expect(worker.match(/fetchFile\(`[^`]*`/g)?.every((c) => /^fetchFile\(`\$\{base\}\/[a-z-]+\.[a-z]+`$/.test(c))).toBe(true);
   });
   it("the journal says what is true about the journal, and no more", () => {
     const t0 = { ...blankTrade(), id: "p1", symbol: "ABC", entry: 100, stop: 99, size: 10 };
@@ -49,28 +42,11 @@ describe("privacy claims", () => {
     try {
       render(<JournalHistory />);
       const t = document.body.textContent ?? "";
-      expect(t).not.toMatch(/no server/i);
-      expect(t).not.toMatch(/nothing is uploaded/i);
-      expect(t).not.toMatch(/everything stays in your browser/i);
+      expect(t).not.toMatch(LEFTOVER);
       expect(t).toMatch(/saved in this browser only, and your trades are never sent anywhere/i);
     } finally {
       window.localStorage.clear();
       journalStore.refresh([]);
     }
-  });
-});
-
-describe("page descriptions", () => {
-  it("the journal page's description does not say everything stays in the browser", async () => {
-    const { metadata } = await import("@/app/journal/page");
-    expect(String(metadata.description)).not.toMatch(/everything stays in your browser/i);
-  });
-});
-
-describe("the journal page's introduction", () => {
-  it("does not promise the prices are read automatically or tapped in", async () => {
-    const src = (await import("node:fs")).readFileSync("src/app/journal/page.tsx", "utf8");
-    expect(src).not.toMatch(/read automatically/i);
-    expect(src).not.toMatch(/tap them in/i);
   });
 });

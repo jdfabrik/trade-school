@@ -128,7 +128,7 @@ export default function LearnIndex() {
             href="/journal/"
             className="rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-bg"
           >
-            Log a trade
+            Grade a trade
           </Link>
           <Link
             href="/drills/"

@@ -42,6 +42,10 @@ export default function DrillsPage() {
             play it forward a candle at a time until the closing bell. Five
             skills marked separately; the result never is.
           </Card>
+          <Card href="/drills/candles/" title="Candle lab" meta="Draw it yourself">
+            Draw five minutes of price movement by hand and watch the candle it
+            makes. Six challenges on what bodies and wicks really mean.
+          </Card>
           <Card href="/drills/chart/" title="Chart markup" meta="Drill">
             Mark an entry, a stop and a target on a chart, size the position,
             and have the markup graded before you see what happened next.

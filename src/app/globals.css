@@ -157,3 +157,22 @@ input[type="range"] {
   background: var(--accent-soft);
   color: var(--fg);
 }
+
+/* The band that passes over a chart while it is being read. */
+.reader-sweep {
+  background: linear-gradient(to bottom, transparent, var(--accent), transparent);
+  opacity: 0.35;
+  animation: reader-sweep 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+}
+@keyframes reader-sweep {
+  from { transform: translateY(-4rem); }
+  to { transform: translateY(28rem); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader-sweep { display: none; }
+}
+
+/* Price boxes are narrow on a phone; the up and down arrows would cover digits. */
+.plain-number { appearance: textfield; -moz-appearance: textfield; }
+.plain-number::-webkit-inner-spin-button,
+.plain-number::-webkit-outer-spin-button { appearance: none; margin: 0; }

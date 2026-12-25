@@ -17,11 +17,12 @@ export default function SiteFooter() {
           <div>
             <h2 className="font-display text-sm font-semibold">Practise</h2>
             <ul className="mt-2 space-y-1.5 text-muted">
-              <li><Link href="/journal/" className="hover:text-fg">Log a trade</Link></li>
+              <li><Link href="/journal/" className="hover:text-fg">Grade a trade</Link></li>
               <li><Link href="/journal/history/" className="hover:text-fg">Your journal</Link></li>
               <li><Link href="/drills/" className="hover:text-fg">Drills</Link></li>
               <li><Link href="/drills/replay/" className="hover:text-fg">Replay drill</Link></li>
               <li><Link href="/drills/chart/" className="hover:text-fg">Chart practice</Link></li>
+              <li><Link href="/drills/candles/" className="hover:text-fg">Candle lab</Link></li>
             </ul>
           </div>
           <div>
@@ -37,9 +38,9 @@ export default function SiteFooter() {
           <div>
             <h2 className="font-display text-sm font-semibold">Your data</h2>
             <p className="mt-2 text-muted">
-              Your trades and screenshots are saved in this browser. There is no
-              account, and nothing is uploaded except a screenshot you ask the AI
-              reader to read, which is sent to be read and not kept by Trade School.
+              Your trades and chart pictures stay in this browser. Pictures are read
+              on your own device, there is no account, and nothing you enter is sent
+              anywhere.
             </p>
             <p className="mt-2 text-muted">
               Clearing your browser data deletes them, and they do not follow you

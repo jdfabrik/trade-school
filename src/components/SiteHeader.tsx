@@ -6,7 +6,7 @@ import { useState, useSyncExternalStore } from "react";
 import { themeStore } from "@/lib/clientStore";
 
 const NAV = [
-  { href: "/journal/", label: "Log a trade", match: "/journal" },
+  { href: "/journal/", label: "Grade a trade", match: "/journal" },
   { href: "/learn/", label: "Learn", match: "/learn" },
   { href: "/drills/", label: "Drills", match: "/drills" },
   { href: "/tools/", label: "Calculators", match: "/tools" },

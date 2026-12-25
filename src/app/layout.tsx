@@ -32,11 +32,11 @@ export const metadata: Metadata = {
     template: "%s · Trade School",
   },
   description:
-    "Training for new day traders. Log your trades with a screenshot, get graded on the decisions you controlled rather than the money, and practise the habits that keep an account alive.",
+    "Drop in a picture of your chart and get your trade plan graded in seconds, on your own device. Free practice for new day traders: replay drills, a candle lab and three-minute daily questions.",
   openGraph: {
     title: "Trade School",
     description:
-      "Log your trades, get graded on your process, and build the habits that keep an account alive.",
+      "Drop in a picture of your chart and get the plan graded in seconds. Free practice for new day traders.",
     type: "website",
   },
   robots: process.env.PREVIEW_NOINDEX === "1" ? { index: false, follow: false } : undefined,

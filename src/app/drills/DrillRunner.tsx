@@ -10,7 +10,8 @@ import { QUESTIONS } from "@/content/questions";
 import type { Question } from "@/content/types";
 import { progressStore } from "@/lib/clientStore";
 import { letterFor } from "@/lib/grade";
-import { summarise, weakest } from "@/lib/progress";
+import { summarise, today, weakest } from "@/lib/progress";
+import { PER_DAY, doneToday, lastWeek, todaysFive } from "@/lib/review";
 
 interface Run {
   /** The set the questions were drawn from, kept so a reshuffle is one click. */
@@ -41,6 +42,8 @@ function shuffle(items: Question[], seed: number): Question[] {
   return out;
 }
 
+const subscribeNever = () => () => {};
+
 export default function DrillRunner() {
   const searchParams = useSearchParams();
   const requested = searchParams.get("lesson");
@@ -69,6 +72,20 @@ export default function DrillRunner() {
   );
 
   const totals = summarise(progress);
+
+  // The date is only known in the browser; the built page shows no week at all.
+  const date = useSyncExternalStore(subscribeNever, today, () => null);
+  const five = useMemo(
+    () => (date === null ? [] : todaysFive(progress, QUESTIONS, date)),
+    [progress, date],
+  );
+  const finishedToday = date !== null && doneToday(progress, date);
+  const seenBefore = five.filter((q) => progress[q.id]).length;
+
+  /** Already chosen and ordered, so it is not shuffled again. */
+  function startToday() {
+    if (five.length > 0) setRun({ pool: five, queue: five, at: 0, results: [] });
+  }
 
   function start(pool: Question[]) {
     if (pool.length === 0) return;
@@ -236,8 +253,50 @@ export default function DrillRunner() {
 
   return (
     <section aria-label="Choose a drill">
+      {lessonSlug === null && (
+        <div className="card mb-6 border-accent/40 p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0 flex-1 basis-64">
+              <h2 className="font-display text-xl font-bold">
+                {finishedToday ? "Done for today" : "Today’s five"}
+              </h2>
+              <p className="mt-1.5 text-sm text-muted">
+                {finishedToday
+                  ? "Come back tomorrow. Leaving a gap is what makes it stick, so there is nothing to gain by cramming."
+                  : seenBefore > 0
+                    ? `About three minutes. ${seenBefore} you have seen before, coming back just as you would start to forget ${seenBefore === 1 ? "it" : "them"}.`
+                    : "Five mixed questions, about three minutes. Each one comes back later, right around when you would start to forget it."}
+              </p>
+            </div>
+            {date !== null && (
+              <ul aria-label="Days practised this week" className="flex gap-1.5">
+                {lastWeek(progress, date).map((d) => (
+                  <li key={d.date} className="text-center font-mono text-[10px] text-muted">
+                    <span
+                      aria-label={`${d.date}: ${d.practised ? "practised" : "no practice"}`}
+                      role="img"
+                      className={`mb-1 block h-6 w-6 rounded-md border ${d.practised ? "border-accent bg-accent" : "border-border bg-surface-2"}`}
+                    />
+                    <span aria-hidden>{"SMTWTFS"[new Date(`${d.date}T00:00:00Z`).getUTCDay()]}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={startToday}
+            disabled={five.length === 0}
+            className={`mt-4 rounded-xl px-5 py-2.5 font-medium transition-transform duration-150 ease-out active:scale-[0.97] disabled:opacity-40 ${
+              finishedToday ? "border border-border" : "bg-accent text-bg"
+            }`}
+          >
+            {finishedToday ? `Do ${Math.min(PER_DAY, five.length)} more anyway` : "Start"}
+          </button>
+        </div>
+      )}
       <div className="card p-5 sm:p-6">
-        <h2 className="font-display text-lg font-semibold">Pick what to practise</h2>
+        <h2 className="font-display text-lg font-semibold">Or pick what to practise</h2>
 
         <div className="mt-3 flex flex-wrap gap-1.5">
           <Link
@@ -281,7 +340,7 @@ export default function DrillRunner() {
             type="button"
             onClick={() => start(filtered)}
             disabled={filtered.length === 0}
-            className="rounded-xl bg-accent px-5 py-2.5 font-medium text-bg disabled:cursor-not-allowed disabled:opacity-40"
+            className="rounded-xl border border-border px-5 py-2.5 font-medium transition-colors hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
           >
             Start &mdash; {filtered.length} question
             {filtered.length === 1 ? "" : "s"}

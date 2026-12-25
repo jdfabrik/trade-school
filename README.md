@@ -12,11 +12,13 @@ Alongside the journal there are nine lessons, graded drills (including trades th
 made money and were still bad trades), chart-markup practice, calculators, and a
 glossary.
 
-## Two things it deliberately does not do
+## How it works, and what it does not do
 
-**It does not read your screenshot.** There is no server and no image analysis. You
-type the numbers; the site checks the discipline behind them. The image is stored
-as your own record. Every page that mentions it says so.
+**It reads your chart picture on your own device.** Two small open-source text
+models run in the browser, the prices are checked against the chart's own price
+scale, and your trade is drawn back onto the picture for you to confirm. Nothing is
+sent anywhere. See D2 in `DECISIONS.md` for how well it works and what is not
+covered.
 
 **It does not give advice.** Nothing here recommends an instrument, a strategy or a
 trade. It is practice material, and it says plainly that most people who attempt
@@ -69,10 +71,12 @@ scripts/            practice-data generation
 | Route | What it is |
 |---|---|
 | `/` | What the site is, and the idea it is built on |
-| `/journal/` | Log a trade and get it graded |
+| `/journal/` | Drop in a chart picture, get the plan graded, then log the whole trade |
 | `/journal/history/` | Your record, your statistics, and what to work on |
 | `/learn/` | Nine lessons, in order |
-| `/drills/` | Graded questions, including judgement calls on real-shaped trades |
+| `/drills/` | Today's five, and graded questions including judgement calls |
+| `/drills/replay/` | Plan a day trade, then play it forward a candle at a time |
+| `/drills/candles/` | Draw a price path and watch the candle it makes |
 | `/drills/chart/` | Mark up a chart, get graded on the markup, then see what happened |
 | `/tools/` | Position size and five other calculators |
 | `/glossary/` | Plain-English definitions |
@@ -109,8 +113,9 @@ build if any programming jargon survives from the site this one replaced.
 
 ## Deploying
 
-Builds to a static export in `out/`, so it will host anywhere. Nothing is deployed
-yet. Environment variables, matching the sibling projects on this machine:
+Live at https://jdfabrik.github.io/trade-school/. `npm run build:site` builds `out/` with
+the right addresses and checks it (`scripts/check-site.mjs`); publishing is a push of
+`out/` to the `gh-pages` branch. Environment variables, for hosting it elsewhere:
 
 - `NEXT_PUBLIC_SITE_URL` — canonicals, social tags, sitemap and robots
 - `PREVIEW_NOINDEX=1` — keeps a preview build out of search results
