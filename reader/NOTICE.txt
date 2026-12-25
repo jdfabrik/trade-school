@@ -1,0 +1,10 @@
+The chart reader on this site runs in your browser and uses:
+
+PP-OCRv4 text models (find-text.onnx, read-text.onnx, characters.txt)
+  Copyright PaddlePaddle Authors. Apache License 2.0.
+  https://github.com/PaddlePaddle/PaddleOCR
+  Converted files from @gutenye/ocr-models (MIT).
+
+ONNX Runtime Web (runtime.wasm, runtime.mjs)
+  Copyright Microsoft Corporation. MIT License.
+  https://github.com/microsoft/onnxruntime
