@@ -167,7 +167,7 @@ export default function PictureGrade({
           </div>
           <p className="mt-2 text-xs text-muted">
             {loading
-              ? `A one-time download of up to ${READER_MEGABYTES} MB. After this it takes a few seconds.`
+              ? `A one-time download of about ${READER_MEGABYTES} MB. After this it takes a few seconds.`
               : "This happens on your device. The picture is not sent anywhere."}
           </p>
         </div>

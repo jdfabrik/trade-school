@@ -32,11 +32,12 @@ nothing reaches the trade until they say the lines are right.
 Buy or sell is never worked out from the stop: "is the stop on the right side" could
 then never be answered no.
 
-Measured on 168 charts drawn by TradingView's open-source chart engine, with exact
-answers known (`test-fixtures/render-platform.mjs`): of 420 prices, 412 read right,
+Measured on 210 charts drawn by TradingView's open-source chart engine, with exact
+answers known (`test-fixtures/render-platform.mjs`): of 525 prices, 511 read right,
 none stated plainly and wrong, none invented; the rest were missed or flagged. The
-last 42 charts were scored once, after the code was final. Twelve are in the test
-suite. It has also read the price scale of one real TradingView page correctly.
+fairest figure is the last 42 charts, scored once after the code was final: 99 of
+105. About one in six of the right ones still carries a "check this" note, which is
+the price of never stating a doubtful one plainly. Twelve are in the test suite. It has also read the price scale of one real TradingView page correctly.
 What that does not cover: broker apps with their own look, and photographs of a
 screen.
 

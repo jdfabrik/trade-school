@@ -7,6 +7,7 @@ import {
   deleteShot,
   saveShot,
 } from "@/lib/screenshots";
+import { READER_MEGABYTES, warmUp } from "@/lib/chartReader/client";
 
 const MAX_MB = MAX_SHOT_BYTES / 1024 / 1024;
 
@@ -108,7 +109,10 @@ export default function ScreenshotInput({
       <div
         onDragOver={(e) => {
           e.preventDefault();
-          if (!dragging) setDragging(true);
+          if (!dragging) {
+            setDragging(true);
+            warmUp();
+          }
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={(e) => {
@@ -127,6 +131,7 @@ export default function ScreenshotInput({
             accept={ACCEPTED_TYPES.join(",")}
             aria-describedby={noteId}
             className="peer sr-only"
+            onClick={warmUp}
             onChange={(e) => {
               void take(e.target.files?.[0]);
               /* Let the same file be chosen twice in a row. */
@@ -181,7 +186,8 @@ export default function ScreenshotInput({
       )}
 
       <p id={noteId} className="mt-2 text-sm text-muted">
-        The picture is read and saved in this browser. It is never sent anywhere.
+        The picture is read and saved in this browser. It is never sent anywhere. Your
+        first one takes longer while the reader downloads (about {READER_MEGABYTES} MB, once).
         Clearing your browser data deletes it.
       </p>
     </div>

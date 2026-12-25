@@ -2,8 +2,8 @@
 import type { ChartReading } from "./interpret";
 import type { ReadReply, ReadRequest } from "./worker";
 
-/** What the first read downloads, as people will see it on the site. */
-export const READER_MEGABYTES = 30;
+/** What the first read downloads, measured on the live site (compressed). */
+export const READER_MEGABYTES = 18;
 /** Bigger than this adds time and no accuracy. */
 const LONGEST = 2400;
 
@@ -45,6 +45,23 @@ async function decodePicture(blob: Blob): Promise<ImageData> {
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
 
+const readerBase = () =>
+  new URL(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/reader`, window.location.origin).href;
+
+const start = () =>
+  (worker ??= new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }));
+
+/**
+ * Fetches the reader while the trader is still choosing a picture. Skipped for
+ * anyone who has asked their browser to save data; it then waits for a picture.
+ */
+export function warmUp(): void {
+  const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+  if (worker || saving || !readerSupported()) return;
+  const request: ReadRequest = { id: nextId++, base: readerBase() };
+  start().postMessage(request);
+}
+
 export async function readChart(
   blob: Blob,
   options: { signal?: AbortSignal; onStage?: (s: Stage) => void } = {},
@@ -53,14 +70,9 @@ export async function readChart(
   if (!readerSupported()) throw new Error("This browser could not run the reader.");
   const picture = await decodePicture(blob);
   signal?.throwIfAborted();
-  worker ??= new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-  const using = worker;
+  const using = start();
   const id = nextId++;
   const { width, height } = picture;
-  const base = new URL(
-    `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/reader`,
-    window.location.origin,
-  ).href;
 
   return new Promise<ReadResult>((resolve, reject) => {
     const finish = () => {
@@ -94,7 +106,7 @@ export async function readChart(
     signal?.addEventListener("abort", onAbort);
     const request: ReadRequest = {
       id,
-      base,
+      base: readerBase(),
       picture: { data: picture.data, width, height },
     };
     using.postMessage(request, [picture.data.buffer]);

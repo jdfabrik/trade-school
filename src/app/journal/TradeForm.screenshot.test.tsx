@@ -8,6 +8,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import TradeForm from "./TradeForm";
 import { deleteShot, saveShot } from "@/lib/screenshots";
+import { warmUp } from "@/lib/chartReader/client";
 import type { PicturePlan } from "@/components/PictureGrade";
 
 vi.mock("@/lib/screenshots", () => ({
@@ -17,6 +18,7 @@ vi.mock("@/lib/screenshots", () => ({
   ACCEPTED_TYPES: ["image/png"],
   MAX_SHOT_BYTES: 8 * 1024 * 1024,
 }));
+vi.mock("@/lib/chartReader/client", () => ({ READER_MEGABYTES: 18, warmUp: vi.fn() }));
 const PLAN: PicturePlan = { direction: "short", entry: "48.60", stop: "49.10", target: null, size: "120", symbol: "ABC" };
 vi.mock("@/components/PictureGrade", () => ({
   default: ({ blob, onUse }: { blob: File; onUse: (p: PicturePlan) => void }) => (
@@ -58,6 +60,16 @@ describe("the picture that gets read", () => {
     render(<TradeForm />);
     await userEvent.upload(input(), file("a.png"));
     expect(await screen.findByRole("button", { name: "read a.png" })).toBeTruthy();
+  });
+});
+
+describe("getting the reader ready", () => {
+  it("starts when the picker is opened, and not just for looking at the page", async () => {
+    vi.mocked(warmUp).mockClear();
+    render(<TradeForm />);
+    expect(warmUp).not.toHaveBeenCalled();
+    await userEvent.click(input());
+    expect(warmUp).toHaveBeenCalled();
   });
 });
 

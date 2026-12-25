@@ -10,7 +10,8 @@ import { readWords, type Models, type Pixels } from "./words";
 export interface ReadRequest {
   id: number;
   base: string;
-  picture: Pixels;
+  /** Left out to get the reader ready before there is a picture. */
+  picture?: Pixels;
 }
 
 export type ReadReply =
@@ -23,6 +24,10 @@ const CACHE = "ts-chart-reader-v1";
 /** Close enough for a progress bar; the server may not say. */
 const SIZES = { "find-text.onnx": 4_745_517, "read-text.onnx": 10_822_323, "runtime.wasm": 14_848_852 };
 const TOTAL = Object.values(SIZES).reduce((a, b) => a + b, 0);
+
+/** Whoever is waiting is told how the download is going, even if it began early. */
+let waiting = 0;
+let share = { loaded: 0, total: TOTAL };
 
 const post = (m: ReadReply) => (self as unknown as Worker).postMessage(m);
 
@@ -57,11 +62,12 @@ async function fetchFile(url: string, onBytes: (n: number) => void): Promise<Uin
 
 let ready: Promise<Models> | null = null;
 
-async function load(base: string, id: number): Promise<Models> {
+async function load(base: string): Promise<Models> {
   let loaded = 0;
   const onBytes = (n: number) => {
     loaded += n;
-    post({ id, kind: "loading", loaded: Math.min(loaded, TOTAL), total: TOTAL });
+    share = { loaded: Math.min(loaded, TOTAL), total: TOTAL };
+    post({ id: waiting, kind: "loading", ...share });
   };
   const [find, read, wasm, characters] = await Promise.all([
     fetchFile(`${base}/find-text.onnx`, onBytes),
@@ -90,8 +96,11 @@ async function load(base: string, id: number): Promise<Models> {
 self.onmessage = async (event: MessageEvent<ReadRequest>) => {
   const { id, base, picture } = event.data;
   try {
-    ready ??= load(base, id);
+    waiting = id;
+    if (ready) post({ id, kind: "loading", ...share });
+    ready ??= load(base);
     const models = await ready;
+    if (!picture) return;
     const words = await readWords(picture, models, (done, total) =>
       post({ id, kind: "reading", done, total }),
     );
