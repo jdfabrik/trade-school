@@ -176,3 +176,19 @@ input[type="range"] {
 .plain-number { appearance: textfield; -moz-appearance: textfield; }
 .plain-number::-webkit-inner-spin-button,
 .plain-number::-webkit-outer-spin-button { appearance: none; margin: 0; }
+
+/* Charts: see useChartBox. The shape is fixed here so the page does not jump. */
+.chart-box {
+  container-type: inline-size;
+}
+.chart-box > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: var(--chart-shape);
+}
+@container (max-width: 599.9px) {
+  .chart-box > svg {
+    aspect-ratio: 4 / 3;
+  }
+}

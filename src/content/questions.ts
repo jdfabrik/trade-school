@@ -50,7 +50,72 @@ export const QUESTIONS: Question[] = [
     topic: "risk",
   },
 
+  {
+    id: "risk-climb-back",
+    kind: "numeric",
+    prompt: "You lose half your account. What gain, in percent, gets you back to where you started?",
+    answer: 100,
+    tolerance: 0.5,
+    suffix: "%",
+    explanation:
+      "100%. $10,000 becomes $5,000, and $5,000 has to double. Losses are harder to climb out of than they were to fall into, and the gap widens the further you fall. Keeping losses small is what keeps the climb possible.",
+    working: "$10,000 → $5,000; ($10,000 − $5,000) ÷ $5,000 = 100%",
+    lessonSlug: "risk-first",
+    topic: "risk",
+  },
+  {
+    id: "risk-ten-losses",
+    kind: "mcq",
+    prompt: "Two traders each lose ten trades in a row. One risked 1% a trade, the other 10%. Roughly how much has each lost?",
+    choices: ["10% and 100%", "10% and 65%", "1% and 10%", "20% and 80%"],
+    answerIndex: 1,
+    explanation:
+      "About 10% and 65%. Each loss is taken from what is left: 1 − 0.99¹⁰ is 9.6%, and 1 − 0.90¹⁰ is 65%. The first trader has had a bad fortnight. The second needs to nearly triple what is left to get back.",
+    lessonSlug: "risk-first",
+    topic: "risk",
+  },
+
   /* ------------------------------ sizing ------------------------------ */
+  {
+    id: "size-cash-limit",
+    kind: "mcq",
+    prompt:
+      "Account $10,000, risking 1%. Entry $50.00, stop $49.90. The formula says 1,000 shares. What is the most you can take?",
+    choices: [
+      "1,000, because the risk is still 1%",
+      "200, because that is all $10,000 buys",
+      "500, to be careful",
+      "None, the formula has failed",
+    ],
+    answerIndex: 1,
+    explanation:
+      "200. A thousand shares at $50 costs $50,000, five times the account. When the stop is very tight, cash is the limit and not the formula. A stop ten cents from a $50 stock is also probably inside its ordinary movement, so check the stop before the size.",
+    lessonSlug: "position-sizing",
+    topic: "sizing",
+  },
+  {
+    id: "size-work-out",
+    kind: "numeric",
+    prompt: "Account $25,000. You risk 1% per trade. Entry $80.00, stop $78.75. How many shares?",
+    answer: 200,
+    tolerance: 0,
+    suffix: "shares",
+    explanation:
+      "1% of $25,000 is $250. The stop is $1.25 away, so $250 ÷ $1.25 = 200 shares. They cost $16,000, which the account can pay for.",
+    working: "($25,000 × 1%) ÷ ($80.00 − $78.75) = $250 ÷ $1.25 = 200",
+    lessonSlug: "position-sizing",
+    topic: "sizing",
+  },
+  {
+    id: "size-same-risk",
+    kind: "truefalse",
+    prompt: "One trade of 50 shares and another of 500 shares can carry exactly the same risk.",
+    answer: true,
+    explanation:
+      "They can. 50 shares with a stop $5.00 away and 500 shares with a stop $0.50 away both risk $250. The number of shares tells you nothing about risk until you know where the stop is.",
+    lessonSlug: "position-sizing",
+    topic: "sizing",
+  },
   {
     id: "size-basic",
     kind: "numeric",
@@ -85,11 +150,11 @@ export const QUESTIONS: Question[] = [
   {
     id: "size-rounding",
     kind: "mcq",
-    prompt: "The formula says 237 shares. What do you take?",
-    choices: ["250, it is tidier", "237 exactly", "200", "300, for a round number"],
+    prompt: "The formula says 237.8 shares. What do you take?",
+    choices: ["250, it is tidier", "238, the nearest whole share", "237", "300, for a round number"],
     answerIndex: 2,
     explanation:
-      "Round down. 200 shares risks slightly less than your cap; 250 risks slightly more. The profit difference is trivial and the habit difference is not.",
+      "Round down, always. 237 shares keeps the loss just inside your cap; 238 goes just over it, and 250 or 300 go well over. The profit difference is trivial and the habit difference is not.",
     lessonSlug: "position-sizing",
     topic: "sizing",
   },
@@ -133,7 +198,79 @@ export const QUESTIONS: Question[] = [
     topic: "stops",
   },
 
+  {
+    id: "stop-trail",
+    kind: "truefalse",
+    prompt: "You are long and in profit. Moving your stop up, closer to the current price, is allowed.",
+    answer: true,
+    explanation:
+      "It is. The rule is that a stop never moves further away, because that makes the loss bigger than you agreed to. Moving it toward profit makes the worst outcome smaller. Give the trade room to breathe, or an ordinary wiggle will end it early.",
+    lessonSlug: "stops",
+    topic: "stops",
+  },
+  {
+    id: "stop-slippage",
+    kind: "truefalse",
+    prompt: "A stop order can get you out at a worse price than the one you set.",
+    answer: true,
+    explanation:
+      "It can. An ordinary stop becomes a market order once price touches it, and you get whatever price is there. In a fast move, or when a stock opens far from where it closed, that can be well past your stop. It is one reason to keep each risk small.",
+    lessonSlug: "stops",
+    topic: "stops",
+  },
+  {
+    id: "stop-short",
+    kind: "mcq",
+    prompt: "You sell short at $30.00, expecting a fall. Where does the stop belong?",
+    choices: [
+      "Below $30.00, under the recent low",
+      "At $30.00, so you cannot lose",
+      "Above $30.00, beyond the recent high",
+      "A short sale does not need one",
+    ],
+    answerIndex: 2,
+    explanation:
+      "Above the entry, beyond the recent high. A short loses money when price rises, so that is the side that proves you wrong. A short needs a stop even more than a buy does: a stock can only fall to zero, but there is no limit to how far it can rise.",
+    lessonSlug: "stops",
+    topic: "stops",
+  },
+
   /* ----------------------------- measuring ---------------------------- */
+  {
+    id: "r-low-winrate",
+    kind: "truefalse",
+    prompt: "A trader who loses six trades out of every ten can still make money.",
+    answer: true,
+    explanation:
+      "Yes, if the winners are big enough. Four winners at +2R make 8R and six losers at −1R cost 6R, so ten trades leave +2R before costs. That is why the size of the target matters as much as being right.",
+    lessonSlug: "r-multiples",
+    topic: "measuring",
+  },
+  {
+    id: "r-target-price",
+    kind: "numeric",
+    prompt: "You buy at $62.00 with a stop at $61.20. What target price gives you exactly 2:1?",
+    answer: 63.6,
+    tolerance: 0.004,
+    explanation:
+      "$63.60. The stop is $0.80 away, so the target has to be twice that, $1.60, above the entry. If the chart has something in the way before $63.60, the trade does not offer 2:1, whatever you would like it to offer.",
+    working: "$62.00 + 2 × ($62.00 − $61.20) = $63.60",
+    lessonSlug: "r-multiples",
+    topic: "measuring",
+  },
+  {
+    id: "r-past-the-stop",
+    kind: "numeric",
+    prompt: "Entry $50.00, stop $49.00. Price drops fast and you get out at $48.50. How many R did you lose?",
+    answer: 1.5,
+    tolerance: 0.01,
+    suffix: "R",
+    explanation:
+      "1.5R. You planned to lose $1.00 a share and lost $1.50. Measuring in R makes that plain. If losses bigger than 1R keep turning up in your record, look at whether your stop is really in the market.",
+    working: "($50.00 − $48.50) ÷ ($50.00 − $49.00) = 1.5",
+    lessonSlug: "r-multiples",
+    topic: "measuring",
+  },
   {
     id: "r-basic",
     kind: "numeric",
@@ -234,7 +371,51 @@ export const QUESTIONS: Question[] = [
     topic: "setups",
   },
 
+  {
+    id: "setup-no-trade-day",
+    kind: "truefalse",
+    prompt: "A day on which you take no trades at all can be a good day of trading.",
+    answer: true,
+    explanation:
+      "It can. If nothing met your conditions, passing was the right decision every time you made it. It costs nothing, and it is the hardest skill on this site to practise with money on the line.",
+    lessonSlug: "setups",
+    topic: "setups",
+  },
+  {
+    id: "setup-chase",
+    kind: "mcq",
+    prompt:
+      "Your setup is a breakout above $40.00. You look up and price is already at $41.80. What do you do?",
+    choices: [
+      "Buy now before it goes further",
+      "Buy half the usual size",
+      "Sell short, because it has gone too far",
+      "Let it go, and wait for a setup you can plan",
+    ],
+    answerIndex: 3,
+    explanation:
+      "Let it go. The stop still belongs near $40.00, so buying at $41.80 means a much wider stop and a target that is much closer. It is no longer the trade you planned. Half the size does not fix a poor reward, and shorting it is a different idea with no plan behind it.",
+    lessonSlug: "setups",
+    topic: "setups",
+  },
+
   /* ---------------------------- psychology ---------------------------- */
+  {
+    id: "psych-winning-streak",
+    kind: "mcq",
+    prompt: "You have won four trades in a row. What should happen to the size of the next one?",
+    choices: [
+      "Go bigger while you are seeing the market well",
+      "Nothing. The same risk rule as the last four",
+      "Go smaller, because a loss is due",
+      "Stop trading for the week",
+    ],
+    answerIndex: 1,
+    explanation:
+      "Nothing. Four wins in a row happen by luck all the time, and the next trade does not know about them. Going bigger puts your largest position right where the streak ends. A loss is not due either: that is the same mistake the other way round.",
+    lessonSlug: "psychology",
+    topic: "psychology",
+  },
   {
     id: "psych-revenge",
     kind: "mcq",
@@ -329,7 +510,98 @@ export const QUESTIONS: Question[] = [
     topic: "journal",
   },
 
+  {
+    id: "journal-small-sample",
+    kind: "truefalse",
+    prompt: "Six wins from your first eight trades is too few to tell you whether your setup works.",
+    answer: true,
+    explanation:
+      "Far too few. Someone flipping a coin gets six or more out of eight about one time in seven. Keep logging, and judge the setup at around fifty examples. What eight trades can show you is whether you followed your own rules.",
+    lessonSlug: "journaling",
+    topic: "journal",
+  },
+
   /* --------------------------- judgement ------------------------------ */
+  {
+    id: "judge-good-win",
+    kind: "judgement",
+    prompt: "Was this a well-taken trade?",
+    scenario: {
+      summary: "A pullback in a clear uptrend, on the first trade of the day.",
+      facts: [
+        "Account $50,000. Entry $110.00, stop $109.00 under the low of the dip, 400 shares: $400 at risk, 0.8%.",
+        "Target $112.50, giving 2.5:1.",
+        "Setup named and reason written before entry.",
+        "Stop and target both left alone.",
+      ],
+      outcome: "Target hit. Profit of $1,000.",
+    },
+    answer: true,
+    explanation:
+      "Yes. The stop came from the chart, the size came from the stop, and the target was worth the risk. It also made money, but that is not why it is good: the same trade stopped out for $400 would get the same answer.",
+    lessonSlug: "setups",
+    topic: "setups",
+  },
+  {
+    id: "judge-short-loss",
+    kind: "judgement",
+    prompt: "Was this a well-taken trade?",
+    scenario: {
+      summary: "A short sale near the top of a range that had already held twice.",
+      facts: [
+        "Account $12,000. Sold short at $24.00, stop $24.30 just above the range, 400 shares: $120 at risk, 1%.",
+        "Target $23.10 near the bottom of the range, giving 3:1.",
+        "Setup named and reason written before entry. Second trade of the day.",
+        "Stop left where it was.",
+      ],
+      outcome: "The range broke upward. Stopped out for a loss of $120.",
+    },
+    answer: true,
+    explanation:
+      "Yes. A range fade fails when the range breaks, and the stop sat exactly where that would be proved. The loss was the size chosen in advance. Some good trades lose, and this is what one looks like.",
+    lessonSlug: "stops",
+    topic: "stops",
+  },
+  {
+    id: "judge-closed-at-bell",
+    kind: "judgement",
+    prompt: "Was this a well-taken trade?",
+    scenario: {
+      summary: "An afternoon trade that never went anywhere.",
+      facts: [
+        "Account $25,000. Entry $32.00, stop $31.60, 500 shares: $200 at risk, 0.8%.",
+        "Target $32.80, giving 2:1.",
+        "Setup named, reason written. Neither the stop nor the target was reached.",
+        "Closed just before the bell, because the plan was not to hold overnight.",
+      ],
+      outcome: "Closed at $31.90 for a loss of $50.",
+    },
+    answer: true,
+    explanation:
+      "Yes. The plan covered what to do if nothing happened, and the trader did it. Holding overnight in the hope of getting $50 back would have turned a day trade into something nobody planned.",
+    lessonSlug: "psychology",
+    topic: "psychology",
+  },
+  {
+    id: "judge-too-big",
+    kind: "judgement",
+    prompt: "Was this a well-taken trade?",
+    scenario: {
+      summary: "A tidy breakout the trader felt very sure about.",
+      facts: [
+        "Account $10,000, with a rule to risk 1% a trade.",
+        "Entry $20.00, stop $19.50, 500 shares: $250 at risk.",
+        "Target $21.50, giving 3:1.",
+        "Setup named, reason written, stop left alone.",
+      ],
+      outcome: "Target hit. Profit of $750.",
+    },
+    answer: false,
+    explanation:
+      "No. $250 is 2.5% of the account, two and a half times the trader's own limit. The rest of the plan is good, which is what makes this easy to miss. At 1% it was a 200-share trade. The profit rewards breaking the rule on exactly the trade that felt certain.",
+    lessonSlug: "position-sizing",
+    topic: "sizing",
+  },
   {
     id: "judge-lucky-no-stop",
     kind: "judgement",
@@ -357,13 +629,13 @@ export const QUESTIONS: Question[] = [
     scenario: {
       summary: "An opening range breakout, taken on the retest.",
       facts: [
-        "Account $20,000. Risk budget 1% = $200.",
-        "Entry $48.20, stop $47.80 below the range low — $0.40 of risk, so 500 shares.",
-        "Target $49.40, giving 3:1.",
+        "Account $30,000. Risk budget 1% = $300.",
+        "Entry $48.20, stop $47.60 below the range low — $0.60 of risk, so 500 shares, costing $24,100.",
+        "Target $50.00, giving 3:1.",
         "Setup named and reason written before entry. Screenshot saved.",
         "Stop left where it was placed.",
       ],
-      outcome: "Stopped out at $47.80 for a loss of $200.",
+      outcome: "Stopped out at $47.60 for a loss of $300.",
     },
     answer: true,
     explanation:
@@ -436,4 +708,20 @@ export function questionsForLesson(slug: string): Question[] {
 
 export function questionById(id: string): Question | undefined {
   return QUESTIONS.find((q) => q.id === id);
+}
+
+/**
+ * The order the choices are shown in. Written down, the right one tends to end
+ * up second; this gives each question its own order, the same every time.
+ */
+export function choiceOrder(q: { id: string; choices: string[] }): number[] {
+  let seed = 7;
+  for (const c of q.id) seed = (seed * 31 + c.charCodeAt(0)) >>> 0;
+  const order = q.choices.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    const j = Math.floor((seed / 2 ** 32) * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return order;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useChartBox } from "@/components/useChartBox";
 import { useId, useMemo, useState } from "react";
 import { Stat } from "@/components/ui";
 import OptionGroup from "@/components/OptionGroup";
@@ -41,11 +42,7 @@ const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 
 /* --------------------------------- drawing -------------------------------- */
 
-const W = 900;
-const H = 260;
 const PAD = { top: 18, right: 70, bottom: 26, left: 10 };
-const INNER_W = W - PAD.left - PAD.right;
-const INNER_H = H - PAD.top - PAD.bottom;
 
 const ACCOUNTS = [5000, 25000, 100000];
 const COMPARE = [1, 2, 5, 10];
@@ -77,6 +74,9 @@ export default function StreakSimulator() {
 
   /* Bars are measured from zero, because that is the honest picture: at 1% the
    * account barely moves, and no amount of scaling should hide that. */
+  const { box, style: shape, W, H } = useChartBox(260);
+  const INNER_W = W - PAD.left - PAD.right;
+  const INNER_H = H - PAD.top - PAD.bottom;
   const geom = useMemo(() => {
     const slots = run.balances.length;
     const step = INNER_W / slots;
@@ -85,7 +85,7 @@ export default function StreakSimulator() {
       y: (v: number) => PAD.top + INNER_H - (v / account) * INNER_H,
       barW: Math.max(6, Math.min(40, step * 0.7)),
     };
-  }, [run.balances.length, account]);
+  }, [run.balances.length, account, INNER_W, INNER_H]);
 
   const lastX = geom.x(run.balances.length - 1);
   const lastTop = geom.y(run.balances[run.balances.length - 1]);
@@ -183,12 +183,12 @@ export default function StreakSimulator() {
           </span>
         </figcaption>
 
+        <div ref={box} style={shape} className="chart-box">
         <svg
           viewBox={`0 0 ${W} ${H}`}
           width="100%"
           role="img"
           aria-label={chartLabel}
-          style={{ display: "block", height: "auto" }}
         >
           {/* where you started */}
           <line
@@ -286,6 +286,7 @@ export default function StreakSimulator() {
             after {losses} {losses === 1 ? "loss" : "losses"}
           </text>
         </svg>
+        </div>
       </figure>
 
       {/* ------------------------------- figures ----------------------------- */}

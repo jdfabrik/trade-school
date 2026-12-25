@@ -1,5 +1,6 @@
 "use client";
 
+import { useChartBox } from "@/components/useChartBox";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import GradeReport, { money, rValue } from "@/components/GradeReport";
@@ -48,8 +49,6 @@ function FieldProblem({ text }: { text?: string }) {
 
 /* --------------------------------- the curve -------------------------------- */
 
-const W = 900;
-const H = 210;
 const PAD = { top: 16, right: 52, bottom: 26, left: 10 };
 
 /**
@@ -70,6 +69,7 @@ function RCurve({
   /** ", before costs", ", after costs" or "" for a mix. */
   costs: string;
 }) {
+  const { box, style: shape, W, H } = useChartBox(210);
   const geom = useMemo(() => {
     const lo = Math.min(0, ...points);
     const hi = Math.max(0, ...points);
@@ -87,7 +87,7 @@ function RCurve({
       .join(" ");
     const area = `${line} L${x(points.length - 1).toFixed(2)} ${y(0).toFixed(2)} L${x(0).toFixed(2)} ${y(0).toFixed(2)} Z`;
     return { x, y, line, area };
-  }, [points]);
+  }, [points, W, H]);
 
   const final = points[points.length - 1] ?? 0;
 
@@ -107,12 +107,12 @@ function RCurve({
         </span>
       </div>
 
+      <div ref={box} style={shape} className="chart-box">
       <svg
         viewBox={`0 0 ${W} ${H}`}
         width="100%"
         role="img"
         aria-label={`Running total across ${points.length - 1} measured trades, ending at ${rValue(final)}.`}
-        style={{ display: "block", height: "auto" }}
       >
         <path d={geom.area} fill="var(--band)" stroke="none" />
         <line
@@ -157,6 +157,7 @@ function RCurve({
           ) : null,
         )}
       </svg>
+      </div>
     </div>
   );
 }

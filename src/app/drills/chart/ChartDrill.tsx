@@ -1,5 +1,6 @@
 "use client";
 
+import { useChartBox } from "@/components/useChartBox";
 import { useMemo, useState } from "react";
 import { Callout, GradePill, Stat } from "@/components/ui";
 import { DATA_NOTICE, REGIMES } from "@/data/index";
@@ -43,11 +44,7 @@ const ROUNDS: Round[] = STARTS.flatMap((start) =>
 
 /* ------------------------------- chart maths ------------------------------ */
 
-const W = 900;
-const H = 340;
 const PAD = { top: 16, right: 74, bottom: 26, left: 10 };
-const INNER_W = W - PAD.left - PAD.right;
-const INNER_H = H - PAD.top - PAD.bottom;
 /** Empty slots after the last visible bar, so the level lines have room. */
 const GUTTER = 6;
 
@@ -236,6 +233,9 @@ export default function ChartDrill() {
    * make room for what followed. Both axes rescale at that moment, which is why
    * the reveal reads as a change of view rather than as part of the markup.
    */
+  const { box, style: shape, W, H } = useChartBox(340);
+  const INNER_W = W - PAD.left - PAD.right;
+  const INNER_H = H - PAD.top - PAD.bottom;
   const geom = useMemo(() => {
     const values = [...round.visible];
     if (revealed) values.push(...round.hidden);
@@ -256,7 +256,7 @@ export default function ChartDrill() {
       return yMin + ((PAD.top + INNER_H - clamped) / INNER_H) * (yMax - yMin);
     };
     return { x, y, barW, priceAt };
-  }, [round, revealed, entry, stop, target]);
+  }, [round, revealed, entry, stop, target, INNER_W, INNER_H]);
 
   function bars(series: number[], offset: number, dimmed: boolean) {
     return series.map((close, i) => {
@@ -332,13 +332,14 @@ export default function ChartDrill() {
           </span>
         </figcaption>
 
+        <div ref={box} style={shape} className="chart-box">
         <svg
           viewBox={`0 0 ${W} ${H}`}
           width="100%"
           role="img"
           aria-label={chartLabel}
           onClick={handleChartClick}
-          style={{ display: "block", height: "auto", cursor: revealed ? "default" : "crosshair" }}
+          style={{ cursor: revealed ? "default" : "crosshair" }}
         >
           {bars(round.visible, 0, false)}
 
@@ -464,6 +465,7 @@ export default function ChartDrill() {
             </text>
           )}
         </svg>
+        </div>
       </figure>
 
       <p className="mt-2 text-xs text-muted">{DATA_NOTICE}</p>

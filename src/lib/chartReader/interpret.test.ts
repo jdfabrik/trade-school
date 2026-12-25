@@ -1,3 +1,4 @@
+import { turnWords } from "./tilt";
 import { describe, expect, it } from "vitest";
 import { findScale, interpret, nothingRead, parsePrice, priceAt } from "./interpret";
 import type { Pixels, Word } from "./words";
@@ -172,5 +173,121 @@ describe("found on the second review", () => {
     const r = interpret([...axis(), word("STOP 48.60", 10, 192)], px);
     expect(r.stop).toMatchObject({ price: 48.6, source: "printed" });
     expect(r.stop!.doubt).toBeUndefined();
+  });
+});
+
+describe("the ways different platforms write an order", () => {
+  const read = (...tags: [string, number][]) => {
+    const px = blank();
+    for (const [, y] of tags) row(px, y + 8, [200, 60, 60]);
+    return interpret([...axis(), ...tags.map(([t, y]) => word(t, 8, y))], px);
+  };
+  // prices sit 8 pixels under their text here: 48.92 is at 148, 47.92 at 248, 49.92 at 48
+  it("+100 @48.92, with STP and LMT orders around it", () => {
+    const r = read(["+100 @48.92", 140], ["-100 47.92 STP", 240], ["-100 49.92 LMT", 40]);
+    expect([r.entry?.price, r.stop?.price, r.target?.price, r.direction, r.size]).toEqual([48.92, 47.92, 49.92, "long", 100]);
+  });
+  it("-100 @ is a short sale", () => {
+    expect(read(["-100 @48.92", 140]).direction).toBe("short");
+  });
+  it("buy 0.50 at 48.92: a side and an entry, and lots are not shares", () => {
+    const r = read(["buy 0.50 at 48.92", 140]);
+    expect([r.entry?.price, r.direction, r.size]).toEqual([48.92, "long", null]);
+  });
+  it("Avg cost $48.92, and Position 100 48.92", () => {
+    expect(read(["Avg cost $48.92", 140]).entry?.price).toBe(48.92);
+    const r = read(["Position 100 48.92", 140]);
+    expect([r.entry?.price, r.size]).toEqual([48.92, 100]);
+  });
+  it("does not take a limit order on the same side for a target", () => {
+    expect(read(["+100 @48.92", 140], ["+100 47.92 LMT", 240]).target).toBeNull();
+  });
+  it("takes unnamed lines either side of a known buy as its stop and target, and says so", () => {
+    const px = blank();
+    for (const y of [48, 148, 248]) row(px, y, [240, 50, 50]);
+    const r = interpret([...axis(), word("buy 0.50 at 48.92", 8, 140)], px);
+    expect(r.stop!.price).toBeCloseTo(47.92, 1);
+    expect(r.target!.price).toBeCloseTo(49.92, 1);
+    expect(r.stop!.doubt && r.target!.doubt).toBeTruthy();
+  });
+  it("leaves them alone when it cannot tell which is which", () => {
+    const px = blank();
+    for (const y of [148, 248, 300]) row(px, y, [240, 50, 50]);
+    const r = interpret([...axis(), word("buy 0.50 at 48.92", 8, 140)], px);
+    expect(r.stop).toBeNull();
+  });
+});
+
+describe("orders that were read in pieces", () => {
+  const read = (words: ReturnType<typeof word>[], rows: number[]) => {
+    const px = blank();
+    for (const y of rows) row(px, y, [200, 60, 60]);
+    return interpret([...axis(), ...words], px);
+  };
+  it("joins buy and 0.50 at 48.92 when they sit side by side", () => {
+    const side = word("buy", 8, 140);
+    const r = read([side, word("0.50 at 48.92", side.x1 + 2, 140)], [148]);
+    expect([r.entry?.price, r.direction]).toEqual([48.92, "long"]);
+  });
+  it("reads a dollar sign that came out as an S", () => {
+    expect(read([word("Avg cost S48.92", 8, 140)], [148]).entry?.price).toBe(48.92);
+  });
+  it("takes an unsigned limit order on the profit side as the target, never one on the other side", () => {
+    expect(read([word("+100 @48.92", 8, 140), word("100 49.92 LMT", 8, 40)], [148, 48]).target?.price).toBe(49.92);
+    expect(read([word("+100 @48.92", 8, 140), word("100 47.92 LMT", 8, 240)], [148, 248]).target).toBeNull();
+  });
+});
+
+describe("a label cut into pieces by the chart behind it", () => {
+  const pieces = [word("+100", 8, 140), word("@48", 45, 140), word("92", 75, 140)];
+  const px = blank();
+  row(px, 148, [200, 60, 60]);
+  it("uses the whole label read again, in place of its pieces", () => {
+    const whole = { ...word("+100 @48.92", 8, 140), parts: pieces };
+    const r = interpret([...axis(), ...pieces, whole], px);
+    expect([r.entry?.price, r.direction, r.size]).toEqual([48.92, "long", 100]);
+  });
+  it("ignores a joined reading that is not an order", () => {
+    const stop = word("STOP", 8, 140), price = word("48.92", 45, 140);
+    const r = interpret([...axis(), stop, price, { ...word("ST0 48.42", 8, 140), parts: [stop, price] }], px);
+    expect(r.stop?.price).toBe(48.92);
+  });
+  it("reads STF as a stop order, which is how small print often comes out", () => {
+    expect(interpret([...axis(), word("-100 48.92 STF", 8, 140)], px).stop?.price).toBe(48.92);
+  });
+});
+
+describe("which line belongs to a label", () => {
+  it("prefers the line through the label to a nearer-priced one just past it", () => {
+    const px = blank();
+    row(px, 180, [242, 54, 69]);
+    row(px, 191, [242, 54, 69]);
+    const r = interpret([...axis(), word("STOP 48.60", 10, 180)], px);
+    expect(r.stop).toMatchObject({ price: 48.6, source: "printed" });
+    expect(r.stop!.doubt).toBeUndefined();
+  });
+});
+
+describe("found on the third review", () => {
+  const read = (...tags: [string, number][]) => {
+    const px = blank();
+    for (const [, y] of tags) row(px, y + 8, [200, 60, 60]);
+    return interpret([...axis(), ...tags.map(([t, y]) => word(t, 8, y))], px);
+  };
+  it("drops the pieces of a label on a tilted photo too", () => {
+    const parts = [word("+100 @48", 8, 140), word(".92", 70, 140)];
+    const all = [...parts, { ...word("+100 @48.92", 8, 140), parts }];
+    expect(interpret(turnWords(all, blank(), -3), blank()).entry?.price).toBe(48.92);
+  });
+  it("does not take a stop order that would add to the trade for its stop", () => {
+    expect(read(["+100 @48.92", 140], ["+100 49.92 STP", 40]).stop).toBeNull();
+  });
+  it("asks about any order whose side could not be read", () => {
+    expect(read(["+100 @48.92", 140], ["100 49.92 LMT", 40]).target!.doubt).toBeTruthy();
+    expect(read(["+100 @48.92", 140], ["100 49.92 STP", 40]).stop!.doubt).toBeTruthy();
+    expect(read(["+100 @48.92", 140], ["-100 47.92 STP", 240]).stop!.doubt).toBeUndefined();
+  });
+  it("does not call 1.00 lots one share", () => {
+    expect(read(["buy 1.00 at 48.92", 140]).size).toBeNull();
   });
 });

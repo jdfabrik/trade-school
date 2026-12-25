@@ -72,7 +72,7 @@ const SURE = 0.8;
 
 /** "61,905.9" → 61905.9. Null for anything that is not plainly one number. */
 export function parsePrice(text: string): { value: number; decimals: number } | null {
-  const t = text.replace(/[\s$€£]/g, "");
+  const t = text.trim().replace(/^S(?=\d)/, "").replace(/[\s$€£]/g, "");
   if (!/^\d+(\.\d+)?$/.test(t) && !/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return null;
   const plain = t.replace(/,/g, "");
   const value = Number(plain);
@@ -163,7 +163,7 @@ type Named = "entry" | "stop" | "target" | "size" | "side";
 const NAMES: [Named, RegExp][] = [
   ["stop", /^(STOP ?LOSS|STOP|S\/L|SL)$/],
   ["target", /^(TAKE ?PROFIT|TARGET|TGT|T\/P|TP|PT)$/],
-  ["entry", /^(ENTRY ?PRICE|ENTRY|ENTR|AVG\.? ?PRICE|AVG\.? ?ENTRY|AVERAGE ?PRICE|FILL ?PRICE|FILLED)$/],
+  ["entry", /^(ENTRY ?PRICE|ENTRY|ENTR|AVG\.? ?PRICE|AVG\.? ?ENTRY|AVG\.? ?C[O0]ST|AVERAGE ?PRICE|AVERAGE ?C[O0]ST|C[O0]ST ?BASIS|FILL ?PRICE|FILLED)$/],
   ["size", /^(QTY|QUANTITY|SHARES|SIZE|POSITION ?SIZE)$/],
   ["side", /^(SIDE|DIRECTION)$/],
 ];
@@ -179,7 +179,7 @@ function nameOf(raw: string): Named | null {
 function split(text: string): { name: Named; rest: string } | null {
   const whole = nameOf(text);
   if (whole) return { name: whole, rest: "" };
-  const m = /^(.*?[A-Za-z0/][.:=\-–−]*)\s*([$€£]?\d[\d.,]*)$/.exec(text.trim());
+  const m = /^(.*?[A-Za-z0/][.:=\-–−]*)\s*([$€£S]?\d[\d.,]*)$/.exec(text.trim());
   if (!m) return null;
   // "ST0P 47.90": take the longest name that leaves a number behind.
   for (let cut = text.length - 1; cut > 0; cut -= 1) {
@@ -188,6 +188,35 @@ function split(text: string): { name: Named; rest: string } | null {
       return { name, rest: text.slice(cut).replace(/^[\s:=\-–−]+/, "") };
     }
   }
+  return null;
+}
+
+/**
+ * An order written out in full, the way different platforms put it on the line:
+ * "+100 @48.92", "-100 47.92 STP", "buy 0.50 at 48.92", "Position 100 48.92".
+ */
+interface Order { name: "entry" | "stop" | "limit"; price: string; side: "long" | "short" | null; size: number | null }
+
+function orderIn(raw: string): Order | null {
+  const t = raw.trim().replace(/−|–/g, "-").replace(/@/g, " @ ").replace(/\s+/g, " ");
+  // Whole shares only: 0.50 or 1.00 is a number of lots, which is not a share count.
+  const count = (n: string) => {
+    const v = Number(n.replace(/,/g, ""));
+    return !n.includes(".") && Number.isInteger(v) && v > 0 ? v : null;
+  };
+  let m = /^(buy|bought|long|sell|sold|short) ([\d.,]+) (?:@|at) \$?([\d.,]+)$/i.exec(t);
+  if (m) return { name: "entry", price: m[3], size: count(m[2]), side: /^(b|l)/i.test(m[1]) ? "long" : "short" };
+  m = /^([+-]) ?([\d,]+) @ \$?([\d.,]+)$/.exec(t);
+  if (m) return { name: "entry", price: m[3], size: count(m[2]), side: m[1] === "+" ? "long" : "short" };
+  m = /^([+-]?) ?[\d,]+ @? ?\$?([\d.,]+) ?(ST0P|STOP|ST[A-Z]?|LMT|LIMIT)( LMT)?$/i.exec(t);
+  if (m) {
+    return {
+      name: /^S/i.test(m[3]) ? "stop" : "limit", price: m[2], size: null,
+      side: m[1] === "+" ? "long" : m[1] === "-" ? "short" : null,
+    };
+  }
+  m = /^(?:position|pos) ([\d,]+) @? ?\$?([\d.,]+)$/i.exec(t);
+  if (m) return { name: "entry", price: m[2], size: count(m[1]), side: null };
   return null;
 }
 
@@ -239,6 +268,34 @@ export function lineNear(px: Pixels, y: number, within: number, x0: number, x1: 
   const peak = scores.find(([, s]) => s === best)![0];
   const near = rows.filter(([r]) => Math.abs(r - peak) <= gap + 1);
   return near.reduce((s, [r]) => s + r, 0) / near.length + 0.5;
+}
+
+/** Every long coloured line across the chart. Grey ones are the grid. */
+export function strongLines(px: Pixels, x0: number, x1: number): number[] {
+  const { data, width, height } = px;
+  const gap = Math.max(2, Math.round(height / 300));
+  const step = Math.max(1, Math.floor((x1 - x0) / 500));
+  const found: number[] = [];
+  for (let y = gap; y < height - gap; y += 1) {
+    let hit = 0, n = 0;
+    for (let x = Math.floor(x0); x < x1; x += step) {
+      const at = (y * width + x) * 4;
+      const [r, g, b] = [data[at], data[at + 1], data[at + 2]];
+      n += 1;
+      if (Math.max(r, g, b) - Math.min(r, g, b) < 60) continue;
+      let differs = true;
+      for (const other of [at - gap * width * 4, at + gap * width * 4]) {
+        const d = Math.abs(r - data[other]) + Math.abs(g - data[other + 1]) + Math.abs(b - data[other + 2]);
+        if (d < 60) differs = false;
+      }
+      if (differs) hit += 1;
+    }
+    if (hit / Math.max(1, n) < 0.35) continue;
+    const last = found[found.length - 1];
+    if (last !== undefined && y - last <= gap + 1) found[found.length - 1] = (last + y) / 2;
+    else found.push(y + 0.5);
+  }
+  return found;
 }
 
 /* ------------------------------ profit/loss boxes ------------------------------ */
@@ -402,7 +459,18 @@ export function findZones(px: Pixels): Zones | null {
 const PRICES = ["entry", "stop", "target"] as const;
 
 
-export function interpret(words: Word[], px: Pixels): ChartReading {
+/** Keeps a joined-up reading only when it is a whole order, and then in place of its pieces. */
+function settle(read: Word[]): Word[] {
+  const whole = read.filter((w) => {
+    const o = w.parts && orderIn(w.text);
+    return o && parsePrice(o.price);
+  });
+  const inside = (w: Word) => whole.some((o) => o.parts!.some((p) => p.x0 === w.x0 && p.y0 === w.y0));
+  return [...read.filter((w) => !w.parts && !inside(w)), ...whole];
+}
+
+export function interpret(read: Word[], px: Pixels): ChartReading {
+  const words = settle(read);
   const out: ChartReading = { ...NOTHING_READ };
   const found = findScale(words, px.height);
   const scale = found?.scale ?? null;
@@ -412,8 +480,39 @@ export function interpret(words: Word[], px: Pixels): ChartReading {
   const scaleOnRight = scaleLeft > px.width / 2;
   const plot: [number, number] = scaleOnRight ? [0, scaleLeft - 4] : [px.width * 0.15, px.width];
 
+  const orders = new Map<Word, Order>();
+  for (const w of words) {
+    const o = orderIn(w.text);
+    if (o && parsePrice(o.price)) orders.set(w, o);
+  }
+  // "buy" and "0.50 at 48.92" can be read as two pieces of one label.
+  for (const w of words) {
+    if (orders.has(w) || !/^(buy|bought|long|sell|sold|short|position|pos)$/i.test(w.text.trim())) continue;
+    const next = rightOf(w, words);
+    if (!next || next.x0 - w.x1 > 1.5 * tall(w)) continue;
+    const o = orderIn(`${w.text} ${next.text}`);
+    if (o && parsePrice(o.price)) orders.set(next, o);
+  }
+  const opened = [...orders.values()].find((o) => o.name === "entry");
+  if (opened?.side) out.direction = opened.side;
+  if (opened?.size) out.size = opened.size;
+
   for (const word of words) {
-    const part = split(word.text);
+    const order = orders.get(word);
+    // A limit order closes the trade, and so is its target, only when it is for
+    // the other side. One for the same side would add to it.
+    // An order for the same side adds to the trade instead of closing it.
+    if (order && order.name !== "entry" && opened?.side && order.side === opened.side) continue;
+    if (order?.name === "limit") {
+      if (!opened?.side) continue;
+      // Its sign was not read. Nobody waits to buy more above the price they
+      // could have had, so a limit on the profit side is the way out.
+      const gain = (parsePrice(order.price)?.value ?? 0) - (parsePrice(opened.price)?.value ?? 0);
+      if (!order.side && (opened.side === "long" ? gain <= 0 : gain >= 0)) continue;
+    }
+    const part = order
+      ? { name: order.name === "limit" ? ("target" as const) : order.name, rest: order.price }
+      : split(word.text);
     if (!part) continue;
     const next = part.rest ? null : rightOf(word, words);
     // A label belongs to a scale number only when it is right up against it;
@@ -452,12 +551,15 @@ export function interpret(words: Word[], px: Pixels): ChartReading {
     const saw = `${word.text}${beside ? ` ${beside.text}` : ""}`;
     const h = Math.max(tall(word), beside ? tall(beside) : 0);
     const at = beside && labels.has(beside) ? midY(beside) : midY(word);
-    const line = lineNear(px, at, h * 0.9, plot[0], plot[1]);
+    // Some platforms write along the line, others just above or below it.
+    const line =
+      lineNear(px, at, h * 0.9, plot[0], plot[1]) ??
+      (part.rest ? lineNear(px, at, h * 1.1, plot[0], plot[1]) : null);
     // Its own label on the scale also ties it to a height.
     const onScale = beside !== null && beside.x0 >= scaleLeft - 4;
     // Rows of names with their numbers beside them are a table, whatever
     // gridline happens to pass behind; a line's tag stands alone.
-    const table = beside !== null && !onScale && words.some(
+    const table = !order && beside !== null && !onScale && words.some(
       (w) => w !== word && split(w.text) !== null &&
         Math.abs(w.x0 - word.x0) < h && Math.abs(midY(w) - midY(word)) < h * 2.2,
     );
@@ -476,6 +578,8 @@ export function interpret(words: Word[], px: Pixels): ChartReading {
         const doubt =
           sure < SURE
             ? "The last digits were hard to read, so check them."
+            : order && order.name !== "entry" && !order.side
+              ? "The chart did not show clearly whether this order buys or sells, so check it."
             : !lined
               ? "This label sits a little away from that price on the scale, so check it."
               : undefined;
@@ -504,6 +608,26 @@ export function interpret(words: Word[], px: Pixels): ChartReading {
       y: scale && inside ? heightOf(scale, number.value) : null,
       source: "printed", saw, ...(doubt ? { doubt } : {}),
     };
+  }
+
+  // The trade's side is known and there is one unnamed line on each side of it:
+  // those are its stop and target. Any more than that and it would be a guess.
+  if (scale && out.entry?.y && opened?.side && !out.stop && !out.target) {
+    const taken = [...labels].map(midY);
+    const lines = strongLines(px, plot[0], plot[1]).filter(
+      (y) => Math.abs(y - out.entry!.y!) > 6 && !taken.some((t) => Math.abs(t - y) < 2.5),
+    );
+    const above = lines.filter((y) => y < out.entry!.y!);
+    const below = lines.filter((y) => y > out.entry!.y!);
+    if (above.length <= 1 && below.length <= 1) {
+      const long = opened.side === "long";
+      const doubt = "This line has no name on your chart. It was taken from which side of your entry it is on.";
+      const put = (name: "stop" | "target", y: number | undefined) => {
+        if (y !== undefined) out[name] = { price: roundTo(priceAt(scale, y), scale.decimals), y, source: "measured", doubt };
+      };
+      put("stop", (long ? below : above)[0]);
+      put("target", (long ? above : below)[0]);
+    }
   }
 
   // A printed price can carry more places than the scale does.

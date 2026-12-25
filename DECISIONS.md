@@ -38,8 +38,14 @@ none stated plainly and wrong, none invented; the rest were missed or flagged. T
 fairest figure is the last 42 charts, scored once after the code was final: 99 of
 105. About one in six of the right ones still carries a "check this" note, which is
 the price of never stating a doubtful one plainly. Twelve are in the test suite. It has also read the price scale of one real TradingView page correctly.
-What that does not cover: broker apps with their own look, and photographs of a
-screen.
+
+Other platforms word their orders differently ("+100 @27.57", "buy 0.50 at 48.92",
+"Avg cost $27.61"). On 20 drawings that imitate four such styles, never seen while
+the code was being written, 39 of 55 prices were read right, 14 missed, 2 flagged and
+none stated plainly and wrong. Those are imitations, not real screenshots. Photographs
+of a screen are straightened first but remain poor, 10 of 44, so the page asks for a
+screenshot. Text is read before the picture is turned, because turning it blurs small
+digits.
 
 ## D3 — Everything stays in the trader's browser
 

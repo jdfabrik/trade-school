@@ -56,12 +56,13 @@ export default function PictureGrade({
   const [chosen, setChosen] = useState<Direction | null>(null);
   const [used, setUsed] = useState(false);
 
+  const showing = result?.straightened ?? blob;
   useEffect(() => {
-    const made = URL.createObjectURL(blob);
+    const made = URL.createObjectURL(showing);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the address only exists once made, and must be released with it
     setUrl(made);
     return () => URL.revokeObjectURL(made);
-  }, [blob]);
+  }, [showing]);
 
   useEffect(() => {
     const stop = new AbortController();

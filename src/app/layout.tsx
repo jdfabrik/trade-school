@@ -38,7 +38,16 @@ export const metadata: Metadata = {
     description:
       "Drop in a picture of your chart and get the plan graded in seconds. Free practice for new day traders.",
     type: "website",
+    siteName: "Trade School",
+    // Written out in full: a relative address gets the site's folder added twice.
+    images: [{
+      url: `${siteUrl}/link-preview.png`,
+      width: 1200,
+      height: 630,
+      alt: "Trade School: get graded on how you trade, not what you make. A price chart with a target, an entry and a stop.",
+    }],
   },
+  twitter: { card: "summary_large_image", images: [`${siteUrl}/link-preview.png`] },
   robots: process.env.PREVIEW_NOINDEX === "1" ? { index: false, follow: false } : undefined,
 };
 

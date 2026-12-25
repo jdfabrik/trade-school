@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useMemo, type KeyboardEvent } from "react";
+import { useChartBox } from "@/components/useChartBox";
 import type { Bar } from "@/data/index";
 
 /**
@@ -29,7 +30,6 @@ export interface Marker {
   label?: string;
 }
 
-const W = 900;
 const PAD = { top: 16, right: 64, bottom: 24, left: 10 };
 
 export default function CandleChart({
@@ -68,6 +68,7 @@ export default function CandleChart({
   overlay?: { values: number[]; label: string };
 }) {
   const clipId = useId();
+  const { box, style, W, H } = useChartBox(height);
 
   const geom = useMemo(() => {
     const prices = bars.flatMap((b) => [b.h, b.l]);
@@ -82,7 +83,7 @@ export default function CandleChart({
     const yMax = hi + span * 0.08;
 
     const innerW = W - PAD.left - PAD.right;
-    const innerH = height - PAD.top - PAD.bottom;
+    const innerH = H - PAD.top - PAD.bottom;
     const step = innerW / Math.max(slots ?? bars.length, bars.length, 1);
 
     return {
@@ -93,7 +94,15 @@ export default function CandleChart({
       innerH,
       ticks: Array.from({ length: 5 }, (_, i) => yMin + ((yMax - yMin) * i) / 4),
     };
-  }, [bars, lines, height, slots, overlay]);
+  }, [bars, lines, W, H, slots, overlay]);
+
+  // Two lines close together would print their names on top of each other.
+  const labelY = new Map<PriceLine, number>();
+  let above = -Infinity;
+  for (const l of lines.filter((l) => Number.isFinite(l.price)).sort((a, b) => b.price - a.price)) {
+    above = Math.max(geom.y(l.price) - 6, above + 14);
+    labelY.set(l, above);
+  }
 
   const toneColour = (tone: PriceLine["tone"]) =>
     tone === "buy"
@@ -132,9 +141,9 @@ export default function CandleChart({
     : "No candle picked. Press the left or right arrow key to pick one.";
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-surface">
+    <div ref={box} style={style} className="chart-box overflow-hidden rounded-xl border border-border bg-surface">
       <svg
-        viewBox={`0 0 ${W} ${height}`}
+        viewBox={`0 0 ${W} ${H}`}
         width="100%"
         role={pickable ? "slider" : "img"}
         aria-label={ariaLabel ?? `Candlestick chart of ${bars.length} bars`}
@@ -151,11 +160,10 @@ export default function CandleChart({
                 "rounded-xl focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
             }
           : {})}
-        style={{ display: "block", height: "auto" }}
       >
         <defs>
           <clipPath id={clipId}>
-            <rect x={0} y={0} width={W - PAD.right} height={height} />
+            <rect x={0} y={0} width={W - PAD.right} height={H} />
           </clipPath>
         </defs>
 
@@ -284,8 +292,11 @@ export default function CandleChart({
               />
               <text
                 x={PAD.left + 6}
-                y={geom.y(l.price) - 6}
+                y={labelY.get(l)}
                 fill={toneColour(l.tone)}
+                stroke="var(--surface)"
+                strokeWidth="3"
+                paintOrder="stroke"
                 fontSize="12"
                 fontFamily="var(--font-mono)"
               >
@@ -318,7 +329,7 @@ export default function CandleChart({
               <text
                 key={i}
                 x={geom.x(i)}
-                y={height - 6}
+                y={H - 6}
                 fill="var(--muted)"
                 fontSize="11"
                 fontFamily="var(--font-mono)"

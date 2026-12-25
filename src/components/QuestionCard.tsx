@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { Question } from "@/content/types";
 import { lessonBySlug } from "@/content/lessons";
+import { choiceOrder } from "@/content/questions";
 import { Rich } from "@/components/ui";
 
 const KIND_LABEL: Record<Question["kind"], string> = {
@@ -156,7 +157,8 @@ export default function QuestionCard({
 
       {question.kind === "mcq" && (
         <div role="radiogroup" aria-label="Answer" className="mt-4 space-y-2">
-          {question.choices.map((c, i) => {
+          {choiceOrder(question).map((i, place) => {
+            const c = question.choices[i];
             const chosen = choice === i;
             return (
               <button
@@ -172,7 +174,7 @@ export default function QuestionCard({
                 )}`}
               >
                 <span aria-hidden className="font-mono text-xs text-muted">
-                  {String.fromCharCode(65 + i)}
+                  {String.fromCharCode(65 + place)}
                 </span>
                 <span>
                   <Rich text={c} />

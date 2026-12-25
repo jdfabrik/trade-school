@@ -1,5 +1,6 @@
 "use client";
 
+import { useChartBox } from "@/components/useChartBox";
 import { useId, useMemo, useState } from "react";
 import CandleChart from "@/components/CandleChart";
 import { REGIMES, type Bar } from "@/data/index";
@@ -344,12 +345,12 @@ function BigCandle({ bar, date }: { bar: Bar; date?: string }) {
 
 /* --------------------------- closing prices only --------------------------- */
 
-const L_W = 900;
 /* Same height and padding as the candle strip above, so both share one price scale. */
-const L_H = 250;
+const L_FULL_H = 250;
 const L_PAD = { top: 16, right: 64, bottom: 24, left: 10 };
 
 function CloseOnly({ bars }: { bars: Bar[] }) {
+  const { box, style, W: L_W, H: L_H } = useChartBox(L_FULL_H);
   const closes = bars.map((b) => b.c);
   /* The scale comes from the highs and lows, exactly as the candle chart's does,
      so a dollar is the same number of pixels here as on the candles. */
@@ -365,7 +366,7 @@ function CloseOnly({ bars }: { bars: Bar[] }) {
   const ticks = Array.from({ length: 5 }, (_, i) => lo - span * 0.08 + (span * 1.16 * i) / 4);
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-surface">
+    <div ref={box} style={style} className="chart-box overflow-hidden rounded-xl border border-border bg-surface">
       <svg
         viewBox={`0 0 ${L_W} ${L_H}`}
         width="100%"
@@ -374,7 +375,6 @@ function CloseOnly({ bars }: { bars: Bar[] }) {
           `The same ${bars.length} periods drawn as a single line joining the closing ` +
           `prices, on the same price scale as the candles. The highs and lows are not shown.`
         }
-        style={{ display: "block", height: "auto" }}
       >
         <polyline
           points={closes.map((c, i) => `${x(i).toFixed(1)},${y(c).toFixed(1)}`).join(" ")}

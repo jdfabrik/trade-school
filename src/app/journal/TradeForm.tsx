@@ -39,6 +39,7 @@ function Ask({
   hint,
   error,
   errorId,
+  layout = "stack",
 }: {
   label: string;
   labelId?: string;
@@ -47,24 +48,48 @@ function Ask({
   hint?: React.ReactNode;
   error?: string | null;
   errorId?: string;
+  /** `half` sits two to a row, for the numbers; `row` keeps the answer beside the question. */
+  layout?: "stack" | "half" | "row";
 }) {
+  const problem = error && (
+    <p id={errorId} className="mt-2 text-sm font-medium text-warn">
+      {error}
+    </p>
+  );
+  if (layout === "half") {
+    return (
+      <div className="row-span-3 grid min-w-0 grid-rows-subgrid gap-y-2">
+        <h3 id={labelId} className="self-end font-display text-sm font-semibold sm:text-base">
+          {label}
+        </h3>
+        <div>{children}</div>
+        <div className="text-xs text-muted sm:text-sm">
+          <p>{why}</p>
+          {hint && <div className="mt-1.5">{hint}</div>}
+          {problem}
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className="border-t border-border py-5 first:border-t-0 first:pt-0">
-      <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start sm:gap-6">
+    <div className="border-t border-border py-4 first:border-t-0 first:pt-0">
+      <div
+        className={
+          layout === "row"
+            ? "grid grid-cols-[1fr_8.5rem] items-center gap-4 sm:grid-cols-[1fr_14rem] sm:gap-6"
+            : "grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start sm:gap-6"
+        }
+      >
         <div className="min-w-0">
           <h3 id={labelId} className="font-display text-base font-semibold">
             {label}
           </h3>
           <p className="mt-1 text-sm text-muted">{why}</p>
         </div>
-        <div className="sm:w-56 sm:shrink-0">{children}</div>
+        <div className={layout === "row" ? "" : "sm:w-56 sm:shrink-0"}>{children}</div>
       </div>
       {hint && <div className="mt-2 text-sm">{hint}</div>}
-      {error && (
-        <p id={errorId} className="mt-2 text-sm font-medium text-warn">
-          {error}
-        </p>
-      )}
+      {problem}
     </div>
   );
 }
@@ -576,9 +601,10 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
 
           <div className="mt-4">
             <Ask
+              layout="row"
               label="Did you buy or sell?"
               labelId={`${uid}-direction`}
-              why="Buying first is a long — you want the price to rise. Selling first is a short."
+              why="Buying first is a long. Selling first is a short."
             >
               <Choice
                 labelledBy={`${uid}-direction`}
@@ -591,10 +617,12 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
               />
             </Ask>
 
+            <div className="grid grid-cols-2 gap-x-4 gap-y-6 border-t border-border pt-4 sm:gap-x-6">
             <Ask
+              layout="half"
               label="Where did you get in?"
               labelId={label("entry")}
-              why="The price you were actually filled at, not the one you hoped for."
+              why="The price you actually got."
               error={errorFor("entry")}
               errorId={errorId("entry")}
             >
@@ -608,11 +636,12 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
             </Ask>
 
             <Ask
+              layout="half"
               label="Where was your stop?"
               labelId={label("stop")}
               error={errorFor("stop")}
               errorId={errorId("stop")}
-              why="The price where you would have admitted the idea was wrong and got out."
+              why="Where you would admit the idea was wrong."
               hint={
                 noStop ? (
                   <span className="text-warn">
@@ -648,11 +677,12 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
             </Ask>
 
             <Ask
+              layout="half"
               label="How many shares?"
               labelId={label("size")}
               error={errorFor("size")}
               errorId={errorId("size")}
-              why="The size of the position. This is what turns a price gap into an amount of money."
+              why="The size of your position."
               hint={
                 Number.isFinite(suggested) ? (
                   <span className="flex flex-wrap items-center gap-2">
@@ -667,9 +697,7 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
                           <strong className="tabular text-fg">
                             {suggested.toLocaleString()}
                           </strong>
-                          . A stop this tight is too tight to size the trade
-                          properly — it is not an invitation to buy more than you
-                          can pay for.
+                          . The stop is too tight for the risk rule to set the size.
                         </>
                       ) : (
                         <>
@@ -703,11 +731,12 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
             </Ask>
 
             <Ask
+              layout="half"
               label="Where were you aiming to get out?"
               labelId={label("target")}
               error={errorFor("target")}
               errorId={errorId("target")}
-              why="Your target. Knowing it beforehand is how you tell whether the trade was worth the risk at all."
+              why="Your target, set beforehand."
               hint={
                 noTarget ? (
                   <span className="text-warn">
@@ -748,11 +777,12 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
             </Ask>
 
             <Ask
+              layout="half"
               label="Where did you get out?"
               labelId={label("exit")}
               error={errorFor("exit")}
               errorId={errorId("exit")}
-              why="Leave this if you are still holding — everything you have already decided can still be graded."
+              why="Leave blank if you are still holding."
             >
               <Price
                 id={ids.exit}
@@ -774,9 +804,10 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
             </Ask>
 
             <Ask
+              layout="half"
               label="Fees and commissions ($)"
               labelId={label("fees")}
-              why="What your broker charged to get in and out, both sides added together. Optional: leave it blank if you do not know, and the money result will be shown before costs. It never changes your grade."
+              why="Optional, both sides added together. Never changes your grade."
               error={errorFor("fees")}
               errorId={errorId("fees")}
             >
@@ -786,9 +817,10 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
                 onChange={setFees}
                 labelledBy={label("fees")}
                 describedBy={describedBy("fees")}
-                placeholder="blank if unknown"
+                placeholder="optional"
               />
             </Ask>
+            </div>
           </div>
 
           {/* account, remembered */}
@@ -845,17 +877,15 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
         <section className="card mt-5 p-5">
           <h2 className="font-display text-lg font-semibold">3. The honest questions</h2>
           <p className="mt-1 text-sm text-muted">
-            Nobody sees these. They predict an emptied account better than any
-            chart does, so they are worth answering truthfully even when the
-            answer is annoying. Nothing is filled in for you: the trade is graded
-            once every one is answered.
+            Six quick ones, and nobody else sees them. Nothing is filled in for you, because these habits decide more than the chart does.
           </p>
 
           <div className="mt-4">
             <Ask
+              layout="row"
               label="Did you decide the stop before you got in?"
               labelId={label("planned")}
-              why="A stop worked out afterwards is a reaction. Deciding beforehand, while you are calm, is the whole point of having one."
+              why="A stop worked out afterwards is a reaction."
               error={errorFor("planned")}
               errorId={errorId("planned")}
             >
@@ -870,9 +900,10 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
             </Ask>
 
             <Ask
+              layout="row"
               label="Did you move your stop further away?"
               labelId={label("moved")}
-              why="Moving it toward profit is fine. Moving it away turns a planned small loss into an unplanned large one, and it is the habit that ends accounts."
+              why="Moving it toward profit is fine. This is about moving it away."
               error={errorFor("moved")}
               errorId={errorId("moved")}
             >
@@ -887,9 +918,10 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
             </Ask>
 
             <Ask
+              layout="row"
               label="Did you write down why, before entering?"
               labelId={label("wrote")}
-              why="Written afterwards it is a story that fits the result. Written beforehand it is something you can actually review. If yes, you copy it in here: the grade checks what you wrote, not just the answer."
+              why="If yes, you copy it in here. The grade checks what you wrote."
               error={errorFor("wrote")}
               errorId={errorId("wrote")}
             >
@@ -932,7 +964,7 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
             <Ask
               label="Which setup were you trading?"
               labelId={label("setup")}
-              why="The pattern you named before you clicked. If you did not have one, say so: it counts against the grade, because a trade you cannot name is a reaction, not a plan."
+              why="If you did not have one, say so. It counts against the grade."
               error={errorFor("setup")}
               errorId={errorId("setup")}
             >
@@ -982,9 +1014,10 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
             )}
 
             <Ask
+              layout="row"
               label="Which trade of the day was this?"
               labelId={label("count")}
-              why="Count this one: 1 if it was your first today. Past about eight, most trades come from boredom rather than from a setup."
+              why="1 if it was your first today."
               error={errorFor("count")}
               errorId={errorId("count")}
             >
@@ -1004,9 +1037,10 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
             </Ask>
 
             <Ask
+              layout="row"
               label="Had you already lost a trade today?"
               labelId={label("lost")}
-              why="A trade taken straight after a loss is usually about the loss, not the chart."
+              why="Trades straight after a loss are often about the loss."
               error={errorFor("lost")}
               errorId={errorId("lost")}
             >
@@ -1022,7 +1056,8 @@ function OneTrade({ onAnother }: { onAnother: () => void }) {
 
             {lostEarlier === "yes" && (
               <Ask
-                label="How many minutes after that loss did you take this one?"
+                layout="row"
+              label="How many minutes after that loss did you take this one?"
                 labelId={label("minutes")}
                 why="Roughly is fine. Under five minutes counts as revenge trading."
                 error={errorFor("minutes")}

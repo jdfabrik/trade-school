@@ -5,6 +5,7 @@
  */
 import * as ort from "onnxruntime-web/wasm";
 import { interpret, type ChartReading } from "./interpret";
+import { rotate, tiltOf, turnWords } from "./tilt";
 import { readWords, type Models, type Pixels } from "./words";
 
 export interface ReadRequest {
@@ -17,7 +18,8 @@ export interface ReadRequest {
 export type ReadReply =
   | { id: number; kind: "loading"; loaded: number; total: number }
   | { id: number; kind: "reading"; done: number; total: number }
-  | { id: number; kind: "done"; reading: ChartReading }
+  /** `straightened` is the picture the reading's heights refer to, when it was turned. */
+  | { id: number; kind: "done"; reading: ChartReading; straightened?: Pixels }
   | { id: number; kind: "failed"; message: string };
 
 const CACHE = "ts-chart-reader-v1";
@@ -101,10 +103,19 @@ self.onmessage = async (event: MessageEvent<ReadRequest>) => {
     ready ??= load(base);
     const models = await ready;
     if (!picture) return;
+    // The text is read from the picture as it came, because turning it blurs small
+    // digits; only the lines and boxes are looked for in the level one.
+    const tilt = tiltOf(picture);
+    const straight = tilt === 0 ? picture : rotate(picture, -tilt);
     const words = await readWords(picture, models, (done, total) =>
       post({ id, kind: "reading", done, total }),
     );
-    post({ id, kind: "done", reading: interpret(words, picture) });
+    post({
+      id,
+      kind: "done",
+      reading: interpret(turnWords(words, picture, -tilt), straight),
+      ...(tilt === 0 ? {} : { straightened: straight }),
+    });
   } catch (error) {
     ready = null; // so another try starts clean
     post({

@@ -38,22 +38,7 @@ export default function LearnIndex() {
         lede="Short enough to read in a sitting, in the order that keeps a beginner's account alive."
       />
 
-      <div className="max-w-2xl space-y-3 text-muted">
-        <p>
-          The order is deliberate. The early lessons are about not losing money:
-          how much to risk, how big a position that makes, and where the trade is
-          wrong. Get those right and nothing that happens in a single day can end
-          you.
-        </p>
-        <p>
-          The later lessons are about learning from what you did — measuring a
-          result honestly, naming the setup you traded, keeping a record, and
-          noticing when your own head is the problem. That is the part that turns
-          months of screen time into a skill instead of a story.
-        </p>
-      </div>
-
-      <section className="mt-10" aria-labelledby="start-here">
+      <section aria-labelledby="start-here">
         <h2 id="start-here" className="sr-only">
           Start here
         </h2>
@@ -70,9 +55,7 @@ export default function LearnIndex() {
             </h3>
             <p className="mt-2 text-muted">{first.blurb}</p>
             <p className="mt-4 border-t border-border pt-4 text-sm text-muted">
-              Read this one even if you are impatient. It is the honest picture of
-              what most people who try this end up with, and everything after it
-              assumes you have seen those numbers.
+              Start here even if you are impatient: it shows what usually happens to people who try this.
             </p>
           </div>
         </Link>

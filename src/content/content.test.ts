@@ -10,7 +10,7 @@ import { describe, it, expect } from "vitest";
 import { LESSONS, lessonBySlug, lessonNeighbours } from "./lessons";
 import { GLOSSARY } from "./glossary";
 import { TOOLS } from "./tools";
-import { QUESTIONS } from "./questions";
+import { QUESTIONS, choiceOrder } from "./questions";
 import { SETUPS, SETUP_NAMES } from "./setups";
 import { DATA_NOTICE } from "@/data/index";
 
@@ -204,5 +204,41 @@ describe("the sizing widget caption", () => {
     expect(caption).toBeTruthy();
     expect(caption).not.toMatch(/does not move at all/);
     expect(caption).toMatch(/cannot afford/);
+  });
+});
+
+describe("a quiz that cannot be passed by guessing the pattern", () => {
+  const share = (of: boolean[]) => of.filter(Boolean).length / of.length;
+  it("true or false is not always false", () => {
+    const yes = share(QUESTIONS.flatMap((q) => (q.kind === "truefalse" ? [q.answer] : [])));
+    expect(yes).toBeGreaterThan(0.35);
+    expect(yes).toBeLessThan(0.65);
+  });
+  it("judged trades are not nearly all bad ones, and a good trade can also win", () => {
+    const judged = QUESTIONS.flatMap((q) => (q.kind === "judgement" ? [q] : []));
+    const yes = share(judged.map((q) => q.answer));
+    expect(yes).toBeGreaterThan(0.35);
+    expect(yes).toBeLessThan(0.65);
+    expect(judged.some((q) => q.answer && /profit/i.test(q.scenario.outcome))).toBe(true);
+  });
+  it("the right choice is not mostly in one place", () => {
+    const at = [0, 0, 0, 0];
+    const mcq = QUESTIONS.flatMap((q) => (q.kind === "mcq" ? [q] : []));
+    for (const q of mcq) at[choiceOrder(q).indexOf(q.answerIndex)] += 1;
+    expect(Math.max(...at) / mcq.length).toBeLessThan(0.45);
+    for (const q of mcq) expect([...choiceOrder(q)].sort()).toEqual(q.choices.map((_, i) => i));
+  });
+});
+
+describe("no example buys more than its account can pay for and is called good", () => {
+  const judged = QUESTIONS.flatMap((q) => (q.kind === "judgement" ? [q] : []));
+  const money = (m: RegExpMatchArray | null) => (m ? Number(m[1].replace(/,/g, "")) : NaN);
+  it.each(judged.filter((q) => q.answer).map((q) => [q.id, q.scenario.facts.join(" ")]))("%s", (_, facts) => {
+    const account = money(facts.match(/Account \$([\d,]+)/));
+    const entry = money(facts.match(/(?:Entry|Sold short at|Bought at) \$([\d,]+(?:\.\d+)?)/));
+    const stop = money(facts.match(/stop \$([\d,]+(?:\.\d+)?)/i));
+    const shares = money(facts.match(/([\d,]+) shares/));
+    expect(shares * entry).toBeLessThanOrEqual(account);
+    expect(shares * Math.abs(entry - stop)).toBeLessThanOrEqual(account * 0.01 + 0.005);
   });
 });

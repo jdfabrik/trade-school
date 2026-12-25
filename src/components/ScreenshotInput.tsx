@@ -147,7 +147,7 @@ export default function ScreenshotInput({
           <p className="text-sm text-muted" aria-live="polite">
             {busy
               ? "Saving…"
-              : `or drag one here. PNG, JPEG, WebP or GIF, up to ${MAX_MB}MB.`}
+              : `or drag one here, up to ${MAX_MB}MB. Use a screenshot: a photo of a screen often can't be read.`}
           </p>
         </div>
 

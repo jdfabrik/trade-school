@@ -1,5 +1,6 @@
 "use client";
 
+import { useChartBox } from "@/components/useChartBox";
 import { useId, useMemo, useState } from "react";
 import { Callout, Stat } from "@/components/ui";
 import OptionGroup from "@/components/OptionGroup";
@@ -93,11 +94,7 @@ function simulate(seed: number, settings: Settings): Run {
 
 /* --------------------------------- drawing -------------------------------- */
 
-const W = 900;
-const H = 300;
 const PAD = { top: 16, right: 56, bottom: 26, left: 10 };
-const INNER_W = W - PAD.left - PAD.right;
-const INNER_H = H - PAD.top - PAD.bottom;
 
 const COUNTS = [50, 100, 250];
 const FIRST_SEED = 8_675_309;
@@ -165,6 +162,9 @@ export default function ExpectancySimulator() {
   const hasEdge = !isLevel && onPaper > 0;
   const smallEdge = Math.abs(onPaper) < 0.1;
 
+  const { box, style: shape, W, H } = useChartBox(300);
+  const INNER_W = W - PAD.left - PAD.right;
+  const INNER_H = H - PAD.top - PAD.bottom;
   const geom = useMemo(() => {
     const curves = [current.curve, ...history.map((h) => h.curve)];
     const values = curves.flat();
@@ -190,7 +190,7 @@ export default function ExpectancySimulator() {
         return `${v < 0 && Number(body) !== 0 ? "−" : ""}${body}R`;
       },
     };
-  }, [current, history]);
+  }, [current, history, INNER_W, INNER_H]);
 
   const finals = [current.finalR, ...history.map((h) => h.finalR)];
   const best = Math.max(...finals);
@@ -339,12 +339,12 @@ export default function ExpectancySimulator() {
           </span>
         </figcaption>
 
+        <div ref={box} style={shape} className="chart-box">
         <svg
           viewBox={`0 0 ${W} ${H}`}
           width="100%"
           role="img"
           aria-label={chartLabel}
-          style={{ display: "block", height: "auto" }}
         >
           {geom.ticks.map((v, i) => (
             <g key={i}>
@@ -429,6 +429,7 @@ export default function ExpectancySimulator() {
             trade {settings.count}
           </text>
         </svg>
+        </div>
       </figure>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">

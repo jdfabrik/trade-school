@@ -1,5 +1,6 @@
 /** The page's side of the reader: hands over a picture, gets back a reading. */
 import type { ChartReading } from "./interpret";
+import type { Pixels } from "./words";
 import type { ReadReply, ReadRequest } from "./worker";
 
 /** What the first read downloads, measured on the live site (compressed). */
@@ -16,6 +17,8 @@ export interface ReadResult {
   /** The size the reading's heights are measured in. */
   width: number;
   height: number;
+  /** A tilted photo, turned level. Show this one, or the lines will not fit it. */
+  straightened?: Blob;
 }
 
 let worker: Worker | null = null;
@@ -62,6 +65,14 @@ export function warmUp(): void {
   start().postMessage(request);
 }
 
+async function toBlob({ data, width, height }: Pixels): Promise<Blob | undefined> {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b ?? undefined), "image/jpeg", 0.9));
+}
+
 export async function readChart(
   blob: Blob,
   options: { signal?: AbortSignal; onStage?: (s: Stage) => void } = {},
@@ -87,7 +98,11 @@ export async function readChart(
       else if (m.kind === "reading") onStage?.({ kind: "reading", share: m.done / Math.max(1, m.total) });
       else {
         finish();
-        if (m.kind === "done") resolve({ reading: m.reading, width, height });
+        if (m.kind === "done") {
+          const { reading } = m;
+          if (!m.straightened) resolve({ reading, width, height });
+          else toBlob(m.straightened).then((b) => resolve({ reading, width, height, ...(b ? { straightened: b } : {}) }), reject);
+        }
         else reject(new Error(m.message));
       }
     };

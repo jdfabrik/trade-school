@@ -19,7 +19,7 @@ export const SETUPS: Setup[] = [
       "Price closes beyond the range edge rather than just poking through it.",
       "Volume rises into the break rather than fading.",
     ],
-    stopPlacement: "Just inside the opposite edge of the range.",
+    stopPlacement: "Just beyond the opposite edge of the range.",
     failureMode:
       "The break fails and price snaps back through the range — common on quiet days when there is no real reason for the move.",
   },

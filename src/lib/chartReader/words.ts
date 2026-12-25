@@ -23,6 +23,8 @@ export interface Word {
   y0: number;
   x1: number;
   y1: number;
+  /** Set on a second reading of several neighbours as one label: what it would replace. */
+  parts?: Word[];
 }
 
 export type RunModel = (
@@ -166,6 +168,31 @@ export function decode(
   return { text: text.trim(), confidence: text ? confidence : 0 };
 }
 
+/**
+ * Runs of words almost touching on one row. A candle or a gridline behind a
+ * label can cut it up, and a decimal point on a cut belongs to neither side.
+ */
+export function neighbours(words: Word[]): Word[][] {
+  const left = [...words].sort((a, b) => a.x0 - b.x0);
+  const runs: Word[][] = [];
+  const used = new Set<Word>();
+  for (const first of left) {
+    if (used.has(first)) continue;
+    const run = [first];
+    for (const w of left) {
+      const last = run[run.length - 1];
+      if (w === last || used.has(w) || w.x0 <= last.x0) continue;
+      const height = Math.max(w.y1 - w.y0, last.y1 - last.y0);
+      const apart = Math.abs((w.y0 + w.y1) / 2 - (last.y0 + last.y1) / 2);
+      if (w.x0 - last.x1 < height * 0.8 && apart < height * 0.4) run.push(w);
+    }
+    if (run.length < 2) continue;
+    run.forEach((w) => used.add(w));
+    runs.push(run);
+  }
+  return runs;
+}
+
 export async function readWords(
   picture: Pixels,
   models: Models,
@@ -190,13 +217,11 @@ export async function readWords(
   const kx = picture.width / w;
   const ky = picture.height / h;
   const words: Word[] = [];
-  for (let i = 0; i < boxes.length; i += 1) {
-    const [bx0, by0, bx1, by1] = boxes[i];
-    const x0 = bx0 * kx, y0 = by0 * ky, x1 = bx1 * kx, y1 = by1 * ky;
+  const read = async (x0: number, y0: number, x1: number, y1: number): Promise<Word | null> => {
     const bw = x1 - x0;
     const bh = y1 - y0;
     // Text on a chart runs across; a tall thin patch is a candle or a wick.
-    if (bh > bw * 1.6 || bh < 5) continue;
+    if (bh > bw * 1.6 || bh < 5) return null;
     const rw = Math.max(16, Math.min(1200, Math.round((STRIP_HEIGHT * bw) / bh)));
     const strip = resample(picture, x0, y0, bw, bh, rw, STRIP_HEIGHT);
     const n = rw * STRIP_HEIGHT;
@@ -206,8 +231,20 @@ export async function readWords(
     }
     const out = await models.recognise(data, [1, 3, STRIP_HEIGHT, rw]);
     const { text, confidence } = decode(out.data, out.dims[1], out.dims[2], allowed);
-    if (text) words.push({ text, confidence, x0, y0, x1, y1 });
+    return text ? { text, confidence, x0, y0, x1, y1 } : null;
+  };
+  for (let i = 0; i < boxes.length; i += 1) {
+    const [x0, y0, x1, y1] = boxes[i];
+    const word = await read(x0 * kx, y0 * ky, x1 * kx, y1 * ky);
+    if (word) words.push(word);
     onProgress?.(i + 1, boxes.length);
+  }
+  for (const parts of neighbours(words)) {
+    const whole = await read(
+      Math.min(...parts.map((p) => p.x0)), Math.min(...parts.map((p) => p.y0)),
+      Math.max(...parts.map((p) => p.x1)), Math.max(...parts.map((p) => p.y1)),
+    );
+    if (whole) words.push({ ...whole, parts });
   }
   return words;
 }

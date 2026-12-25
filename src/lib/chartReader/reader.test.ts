@@ -12,6 +12,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import * as ort from "onnxruntime-web/wasm";
 import sharp from "sharp";
 import { interpret, nothingRead, priceAt, type ChartReading } from "./interpret";
+import { rotate, tiltOf, turnWords } from "./tilt";
 import { readWords, type Models, type Pixels } from "./words";
 
 const root = join(import.meta.dirname, "../../..");
@@ -38,7 +39,10 @@ beforeAll(async () => {
 async function read(path: string): Promise<{ r: ChartReading; px: Pixels }> {
   const { data, info } = await sharp(join(root, "test-fixtures", path)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const px = { data, width: info.width, height: info.height };
-  return { r: interpret(await readWords(px, models), px), px };
+  // the same steps, in the same order, as worker.ts
+  const tilt = tiltOf(px);
+  const words = await readWords(px, models);
+  return { r: interpret(turnWords(words, px, -tilt), tilt === 0 ? px : rotate(px, -tilt)), px };
 }
 
 interface Truth {
@@ -82,6 +86,31 @@ describe("charts drawn by a real platform's engine", () => {
     expect(asked).toBeGreaterThan(20);
     expect(right / asked).toBeGreaterThanOrEqual(0.8);
   });
+});
+
+/**
+ * Imitations of how other platforms write an order on the chart. They are
+ * drawings made for this test, not screenshots of any real product.
+ */
+const OTHERS: { name: string; e: number; s: number; t: number | null }[] = JSON.parse(
+  readFileSync(join(root, "test-fixtures/other-platforms/truth.json"), "utf8"),
+);
+describe("other ways of writing an order", () => {
+  it.each(OTHERS.map((t) => [t.name, t] as const))("%s: nothing wrong without a warning", async (name, t) => {
+    const { r } = await read(`other-platforms/${name}.png`);
+    for (const [id, want] of [["entry", t.e], ["stop", t.s], ["target", t.t]] as const) {
+      const got = r[id];
+      if (want === null) expect(got, `${id} is not on the picture`).toBeNull();
+      else if (got && !got.doubt) expect(got.price, id).toBeCloseTo(want, 2);
+    }
+    if (r.direction) expect(r.direction).toBe("long");
+    if (r.size) expect(r.size).toBe(100);
+  }, 20_000);
+  it("reads a whole order written three ways", async () => {
+    const { r } = await read("other-platforms/terminal-b-0.png");
+    const t = OTHERS.find((o) => o.name === "terminal-b-0")!;
+    expect([r.entry?.price, r.stop?.price, r.target?.price, r.direction, r.size]).toEqual([t.e, t.s, t.t, "long", 100]);
+  }, 20_000);
 });
 
 describe("pictures that do not show a trade", () => {

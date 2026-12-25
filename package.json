@@ -11,7 +11,7 @@
     "test:watch": "vitest",
     "preview": "npx --yes serve out -l 3210",
     "check": "npm run typecheck && npm run lint && npm run test && npm run build",
-    "build:site": "npm run assets && NEXT_PUBLIC_BASE_PATH=/trade-school NEXT_PUBLIC_SITE_URL=https://jdfabrik.github.io/trade-school next build && node scripts/check-site.mjs",
+    "build:site": "export NEXT_PUBLIC_BASE_PATH=/trade-school NEXT_PUBLIC_SITE_URL=https://jdfabrik.github.io/trade-school && npm run assets && next build && node scripts/check-site.mjs",
     "assets": "node scripts/copy-reader-assets.mjs",
     "predev": "npm run assets",
     "prebuild": "npm run assets"
